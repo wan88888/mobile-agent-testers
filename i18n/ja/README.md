@@ -37,6 +37,8 @@ Swift、Kotlin Multiplatform、Capacitor、.NET MAUI に対応しています。
 公開リポジトリなら GitHub のランナーは無料です。費用はモデルの利用料だけで、Claude のサブスクリプションか
 API キーを使います。[これまでの実行](../../docs/runs/)では 1 台あたり約 0.15〜0.55 ドルでした。
 
+**Web サイト版：**[web-agent-testers](https://github.com/pierridotite/web-agent-testers) は Claude Code からペルソナを演じるテスターをデスクトップとスマートフォンのブラウザで動かし、各経路を Playwright のテストに変えます。
+
 ## クイックスタート
 
 ```bash

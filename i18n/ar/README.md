@@ -38,6 +38,8 @@ Multiplatform وCapacitor و.NET MAUI.
 خوادم GitHub مجانية للمستودعات العامة. لا تدفع إلا ثمن النموذج، عبر
 اشتراك Claude أو مفتاح API: من نحو 0.15 إلى 0.55 دولار لكل هاتف في [هذه التشغيلات](../../docs/runs/).
 
+**للمواقع:** [web-agent-testers](https://github.com/pierridotite/web-agent-testers) يشغّل من Claude Code مختبِرين يتقمّصون شخصيات في متصفحات الحاسوب والهاتف، ويحوّل كل مسار إلى اختبار Playwright.
+
 ## البدء السريع
 
 ```bash

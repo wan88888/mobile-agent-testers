@@ -38,6 +38,8 @@ Multiplatform, Capacitor và .NET MAUI.
 Runner của GitHub miễn phí cho các repo công khai. Bạn chỉ trả tiền cho model, bằng gói đăng ký
 Claude hoặc API key của bạn: khoảng $0.15 đến $0.55 mỗi điện thoại trong [các lần chạy này](../../docs/runs/).
 
+**Cho website:** [web-agent-testers](https://github.com/pierridotite/web-agent-testers) chạy các tester đóng vai persona trên trình duyệt máy tính và điện thoại từ Claude Code, và biến mỗi đường đi thành một test Playwright.
+
 ## Bắt đầu nhanh
 
 ```bash

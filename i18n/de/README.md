@@ -39,6 +39,8 @@ Die Runner von GitHub sind für öffentliche Repos kostenlos. Du zahlst nur für
 deinem Claude-Abonnement oder API-Key: etwa 0,15 bis 0,55 $ pro Smartphone in
 [diesen Läufen](../../docs/runs/).
 
+**Für Websites:** [web-agent-testers](https://github.com/pierridotite/web-agent-testers) lässt Persona-Tester aus Claude Code heraus in Desktop- und Smartphone-Browsern laufen und macht aus jedem Pfad einen Playwright-Test.
+
 ## Schnellstart
 
 ```bash

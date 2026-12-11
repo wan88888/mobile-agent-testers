@@ -36,6 +36,8 @@
 公开仓库使用 GitHub 的运行器是免费的。你只需要为模型付费，用你的 Claude 订阅或 API key：
 在[这几次运行](../../docs/runs/)中，每台手机大约 0.15 到 0.55 美元。
 
+**网站版：**[web-agent-testers](https://github.com/pierridotite/web-agent-testers) 从 Claude Code 启动扮演角色的测试员，在桌面和手机浏览器中使用你的网站，并把每条路径变成一个 Playwright 测试。
+
 ## 快速开始
 
 ```bash

@@ -34,6 +34,8 @@ Multiplatform, Capacitor, .NET MAUI를 지원합니다.
 GitHub의 러너는 공개 저장소에서 무료입니다. 모델 비용만 Claude 구독 또는 API 키로 지불하면 됩니다:
 [이 실행들](../../docs/runs/)에서 휴대폰당 약 $0.15~$0.55입니다.
 
+**웹사이트용:** [web-agent-testers](https://github.com/pierridotite/web-agent-testers)는 Claude Code에서 페르소나를 연기하는 테스터를 데스크톱과 휴대폰 브라우저로 실행하고, 각 경로를 Playwright 테스트로 바꿉니다.
+
 ## 빠른 시작
 
 ```bash

@@ -39,6 +39,8 @@ I runner di GitHub sono gratuiti per i repo pubblici. Paghi solo il modello, con
 abbonamento Claude o la tua API key: circa 0,15-0,55 $ per telefono in
 [queste run](../../docs/runs/).
 
+**Per i siti web:** [web-agent-testers](https://github.com/pierridotite/web-agent-testers) fa girare da Claude Code tester che interpretano una persona nei browser desktop e del telefono, e trasforma ogni percorso in un test Playwright.
+
 ## Avvio rapido
 
 ```bash

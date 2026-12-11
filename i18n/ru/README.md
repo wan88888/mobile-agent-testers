@@ -39,6 +39,8 @@ Native, Expo, нативные Kotlin и Swift, Kotlin Multiplatform, Capacitor 
 своей подпиской Claude или API-ключом: примерно $0.15–$0.55 за телефон в [этих
 прогонах](../../docs/runs/).
 
+**Для сайтов:** [web-agent-testers](https://github.com/pierridotite/web-agent-testers) запускает из Claude Code тестировщиков, играющих персон, в браузерах компьютера и телефона и превращает каждый путь в тест Playwright.
+
 ## Быстрый старт
 
 ```bash

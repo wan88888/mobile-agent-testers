@@ -40,6 +40,8 @@ Runner GitHub gratis untuk repo publik. Anda hanya membayar untuk model, dengan
 langganan Claude atau API key Anda: sekitar $0.15 hingga $0.55 per ponsel pada
 [sesi-sesi ini](../../docs/runs/).
 
+**Untuk situs web:** [web-agent-testers](https://github.com/pierridotite/web-agent-testers) menjalankan penguji yang memainkan persona di browser desktop dan ponsel dari Claude Code, lalu mengubah setiap jalur menjadi tes Playwright.
+
 ## Mulai cepat
 
 ```bash
