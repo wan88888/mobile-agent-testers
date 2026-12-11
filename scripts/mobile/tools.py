@@ -110,6 +110,17 @@ def save_report(out, screens, report, score, issues):
 def main():
     from mcp.server.fastmcp import FastMCP
     from mcp.types import ImageContent, TextContent
+    from pydantic import BaseModel, ConfigDict, Field
+    from typing import Annotated, Literal
+
+    class Finding(BaseModel):
+        # Publish a concrete JSON schema to the model. Descriptive extras such
+        # as steps/actual/expected belong in Markdown, not in findings.json.
+        model_config = ConfigDict(extra="ignore", strict=True)
+        title: str
+        severity: Literal["blocker", "major", "minor", "cosmetic"]
+        screen: str
+        screens: list[Annotated[str, Field(pattern=r"^[0-9]{2}$")]]
 
     out = Path(sys.argv[1])
     platform = "ios" if "IOS_AXE" in os.environ else "android"
@@ -174,13 +185,16 @@ def main():
         return act("relaunch")
 
     @server.tool()
-    def finish(report: str, score: int, issues: list):
-        """Submit Markdown with reproduction steps, actual/expected, evidence and a score out of 10. Each issue has title,
-        severity (blocker/major/minor/cosmetic), screen (name), screens (list of two-digit screenshot IDs)."""
+    def finish(report: Annotated[str, Field(min_length=30, max_length=24000)],
+               score: Annotated[int, Field(ge=0, le=10)], issues: list[Finding]):
+        """Submit once. Put reproduction steps, actual and expected behavior in report.
+        Each structured finding cites existing screenshot IDs. Stop after 'Report saved'."""
         nonlocal done
-        if done or not commands or len(screens) < 2:
+        if done:
+            raise ValueError("report already saved; stop the run")
+        if not commands or len(screens) < 2:
             raise ValueError("observe and test before finishing")
-        save_report(out, screens, report, score, issues)
+        save_report(out, screens, report, score, [issue.model_dump() for issue in issues])
         done = True
         return "Report saved. End the run."
 
