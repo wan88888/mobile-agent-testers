@@ -37,6 +37,8 @@ Multiplatform, Capacitor e .NET MAUI.
 Os runners do GitHub são gratuitos para repositórios públicos. Você paga só o modelo, com sua assinatura do
 Claude ou chave de API: de US$ 0,15 a US$ 0,55 por celular [nestas execuções](../../docs/runs/).
 
+**Para sites:** [web-agent-testers](https://github.com/pierridotite/web-agent-testers) roda testadores que interpretam personas em navegadores de desktop e de celular a partir do Claude Code, e transforma cada percurso em um teste do Playwright.
+
 ## Começo rápido
 
 ```bash

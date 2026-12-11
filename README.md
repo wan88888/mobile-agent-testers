@@ -36,6 +36,8 @@ Multiplatform, Capacitor and .NET MAUI.
 GitHub's runners are free for public repos. You only pay for the model, with your
 Claude subscription or API key: about $0.15 to $0.55 per phone in [these runs](docs/runs/).
 
+**For websites:** [web-agent-testers](https://github.com/pierridotite/web-agent-testers) runs persona testers in desktop and phone browsers from Claude Code, and turns each path into a Playwright test.
+
 ## Quick start
 
 ```bash

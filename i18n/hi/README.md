@@ -38,6 +38,8 @@ Multiplatform, Capacitor और .NET MAUI।
 सार्वजनिक रिपो के लिए GitHub के runners मुफ़्त हैं। आप सिर्फ़ मॉडल का किराया देते हैं, अपनी
 Claude सब्सक्रिप्शन या API key से: [इन रन](../../docs/runs/) में हर फ़ोन का खर्चा लगभग $0.15 से $0.55 रहा।
 
+**वेबसाइटों के लिए:** [web-agent-testers](https://github.com/pierridotite/web-agent-testers) Claude Code से persona निभाने वाले टेस्टर को डेस्कटॉप और फ़ोन ब्राउज़र में चलाता है, और हर रास्ते को एक Playwright टेस्ट में बदल देता है।
+
 ## तेज़ शुरुआत
 
 ```bash

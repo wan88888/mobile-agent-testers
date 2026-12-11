@@ -38,6 +38,8 @@ Flutter, React Native, Expo, native Kotlin ve Swift, Kotlin Multiplatform, Capac
 GitHub runner'ları public repolarda ücretsizdir. Yalnızca model kullanımı için,
 Claude aboneliğiniz ya da API anahtarınız üzerinden ödeme yaparsınız: [bu çalıştırmalarda](../../docs/runs/) telefon başına yaklaşık 0,15–0,55 $.
 
+**Web siteleri için:** [web-agent-testers](https://github.com/pierridotite/web-agent-testers), Claude Code üzerinden kullanıcı profillerine bürünen tester'ları masaüstü ve telefon tarayıcılarında çalıştırır ve her yolu bir Playwright testine dönüştürür.
+
 ## Hızlı başlangıç
 
 ```bash
