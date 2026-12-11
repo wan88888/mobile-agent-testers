@@ -25,8 +25,14 @@ class KeyTransport(unittest.TestCase):
         self.assertEqual(result["usage"].get("input_tokens"), 12)
         self.assertEqual(result["usage"].get("output_tokens"), 3)
 
-    def exec_fixture(self, accept):
+    def test_deepseek_responses_uses_own_key_and_preserves_image(self):
+        result = self.exec_fixture(accept=True, deepseek=True)
+        self.assertEqual((result["provider"], result["status"]), ("deepseek", "completed"))
+
+    def exec_fixture(self, accept, deepseek=False):
         seen = []
+        requests = []
+        route = "/responses" if deepseek else "/v1/responses"
         class LocalAPI(BaseHTTPRequestHandler):
             def log_message(self, *_):
                 pass
@@ -41,7 +47,7 @@ class KeyTransport(unittest.TestCase):
                     self.send_error(404)
 
             def do_POST(self):
-                self.rfile.read(int(self.headers.get("Content-Length", 0)))
+                requests.append(json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0)))))
                 if not accept or self.headers.get("Authorization") != "Bearer offline-test-only":
                     self.reject()
                     return
@@ -78,6 +84,10 @@ class KeyTransport(unittest.TestCase):
             out = Path(tmp) / "results" / "fixture"
             out.mkdir(parents=True)
             endpoint = f"http://127.0.0.1:{http.server_port}/v1"
+            if deepseek:
+                from PIL import Image
+                sample = Path(tmp) / "screen.png"
+                Image.new("RGB", (48, 48), (0, 120, 255)).save(sample)
             # Keep the real API provider, auth selection, CLI argv and adapter unchanged.
             # Only the address/proxies are injected in the test child, never in CI or production.
             base_config = codex.config
@@ -86,17 +96,25 @@ class KeyTransport(unittest.TestCase):
             original = codex.subprocess.Popen
             def launch(*args, **kwargs):
                 if "env" in kwargs and "CODEX_HOME" in kwargs["env"]:
+                    if deepseek:
+                        self.assertNotIn("CODEX_API_KEY", kwargs["env"])
+                        self.assertNotIn("OPENAI_API_KEY", kwargs["env"])
+                        args = ([*args[0][:-1], "--image", str(sample), "-"], *args[1:])
                     kwargs["env"].update(OPENAI_BASE_URL=endpoint, NO_PROXY="127.0.0.1,localhost",
                                          HTTPS_PROXY="http://127.0.0.1:1", HTTP_PROXY="http://127.0.0.1:1")
                 return original(*args, **kwargs)
             try:
-                with patch.dict(os.environ, OPENAI_API_KEY="offline-test-only"), patch.object(codex.subprocess, "Popen", launch), patch.object(codex, "config", config):
-                    status = codex.execute(out, "gpt-6.2-sol", "api-key", {"RUNNER_TEMP":tmp, "WEB_PORT":"1"},
+                with patch.dict(os.environ, OPENAI_API_KEY="wrong-provider" if deepseek else "offline-test-only", LLM_API_KEY="offline-test-only"), patch.object(codex.subprocess, "Popen", launch), patch.object(codex, "config", config), patch.object(codex, "DEEPSEEK_URL", endpoint[:-3]):
+                    status = codex.execute(out, "deepseek-flash" if deepseek else "gpt-6.2-sol", "api-key", {"RUNNER_TEMP":tmp, "WEB_PORT":"1"},
                                            "Reply OK", timeout=80, idle=45)
                 log = out.parent / "agent-errors.txt"
                 self.assertTrue(seen, (status["status"], log.read_text(errors="replace")[-1000:] if log.exists() else ""))
 
-                self.assertTrue(all(path.startswith("/v1/responses") and ok for path, ok in seen))
+                self.assertTrue(all(path.split("?")[0] == route and ok for path, ok in seen))
+                if deepseek:
+                    self.assertEqual(requests[0]["model"], "deepseek-flash")
+                    self.assertIn("data:image/", json.dumps(requests[0]["input"]))
+                    self.assertIn("observe", json.dumps(requests[0]["tools"]))
                 return status
             finally:
                 http.shutdown()

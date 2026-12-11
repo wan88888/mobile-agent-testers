@@ -15,6 +15,12 @@ class AgentDispatch(unittest.TestCase):
         for inputs in ({}, {"model":"sonnet"}, {"model":"vendor/custom", "llm_base_url":"https://example.invalid"}):
             self.assertEqual(select(inputs), "claude")
         self.assertEqual(select({"model":"codex:gpt-6.2-sol","replay_path":True}), "codex")
+        self.assertEqual(select({"model":"codex:deepseek-flash"}), "codex")
+        with self.assertRaises(ValueError):
+            select({"model":"codex:deepseek-v4-pro"})
+        with patch.dict(os.environ, {"MODEL":"codex:deepseek-flash","PERSONA":"anna","OPENAI_API_KEY":"wrong-provider"}, clear=True):
+            with self.assertRaisesRegex(ValueError, "LLM_API_KEY"):
+                run("android")
         for extras in ({"model":"codex:"},{"brief":"briefs/map.md"},{"bug_report":"#1"},{"map":"robot"},
                        {"llm_base_url":"https://example.invalid"},{"repair":"2"},{"replay_traces":"traces/demo-app"},
                        {"web_personas":"amelie","web_url":"https://example.invalid"}):

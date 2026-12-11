@@ -119,7 +119,7 @@ Open-source apps, with nothing planted. On [LocalSend](https://github.com/locals
 
 34 of LocalSend's 46 bugs had nothing to do with text size or accessibility: broken flows, silent failures, missing translations, tablet layouts. Screenshots, every finding and the commands to run them again: [docs/examples.md](docs/examples.md).
 
-In GitHub Actions, **model** defaults to `sonnet` (Claude Code). Use `codex:<OpenAI model ID>` to select Codex; see [Actions setup and supported modes](docs/codex-mobile.md#github-actions-select-the-engine).
+In GitHub Actions, **model** defaults to `sonnet` (Claude Code). Use `codex:<OpenAI model ID>` or `codex:deepseek-flash` to select Codex CLI; see [Actions setup and supported modes](docs/codex-mobile.md#github-actions-select-the-engine).
 
 Local Codex runs: [Android and iOS simulator blind testing, with model-free replay on Android](docs/codex-mobile.md) · [Web visual probe](docs/codex-web.md).
 

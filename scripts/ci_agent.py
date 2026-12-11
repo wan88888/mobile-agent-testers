@@ -8,6 +8,7 @@ import sys
 import tempfile
 
 from agents import engine_for
+from agents.selection import codex_key_name
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB_PROBE = "local:visual-probe"
@@ -33,11 +34,12 @@ def select(inputs):
 
 
 def run(platform):
-    if not os.environ.get("OPENAI_API_KEY"):
-        raise ValueError("configure the OPENAI_API_KEY Actions secret")
     model, persona = os.environ["MODEL"], os.environ["PERSONA"]
     if engine_for(model) != "codex" or platform not in ("android", "ios", "web"):
         raise ValueError("expected a Codex platform and model")
+    key = codex_key_name(model[6:])
+    if not os.environ.get(key):
+        raise ValueError(f"configure the {key} Actions secret")
     with tempfile.TemporaryDirectory(dir=os.environ["RUNNER_TEMP"], prefix="mat-ci-") as tmp:
         out = Path(tmp) / "run"
         cmd = [sys.executable, str(ROOT / "scripts/run_agent.py"), platform, "--model", model,
@@ -79,7 +81,11 @@ def run(platform):
 if __name__ == "__main__":
     try:
         if sys.argv[1:] == ["plan"]:
-            print("engine=" + select(json.loads(os.environ["DISPATCH_INPUTS"])))
+            inputs = json.loads(os.environ["DISPATCH_INPUTS"])
+            engine = select(inputs)
+            print("engine=" + engine)
+            if engine == "codex":
+                print("key=" + codex_key_name(inputs["model"][6:]))
         else:
             sys.exit(run(*sys.argv[1:]))
     except (OSError, ValueError, subprocess.SubprocessError) as exc:

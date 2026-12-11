@@ -12,10 +12,12 @@ import tempfile
 import time
 
 from .capabilities import TOOLS
+from .selection import DEEPSEEK_MODEL, codex_key_name
 
 SCRIPTS = Path(__file__).resolve().parents[1]
 # Prototype capability contract, not a production minimum. Re-qualify the policy on CLI upgrades.
 CLI_VERSION = "0.176.0-alpha.10"
+DEEPSEEK_URL = "https://api.deepseek.com"
 DISABLED = ("shell_tool", "unified_exec", "view_image", "apps", "plugins", "multi_agent_v2",
             "computer_use", "browser_use", "in_app_browser", "image_generation", "code_mode", "memories")
 
@@ -105,6 +107,15 @@ def classify_error(text):
     return "turn_failed"
 
 
+def deepseek_config():
+    """Use a fixed Responses endpoint and a vision-capable catalog, scoped to this CLI process."""
+    catalog = SCRIPTS / "agents/deepseek-models.json"
+    return ('model_provider = "deepseek"\nmodel_reasoning_effort = "low"\n'
+            + "model_catalog_json = " + json.dumps(str(catalog)) + "\n"), (
+            '\n[model_providers.deepseek]\nname = "DeepSeek"\nwire_api = "responses"\n'
+            'env_key = "DEEPSEEK_API_KEY"\nsupports_websockets = false\nbase_url = ' + json.dumps(DEEPSEEK_URL) + "\n")
+
+
 def parse_events(lines):
     status, complete, usage, calls = None, False, {}, []
     for line in lines:
@@ -140,11 +151,18 @@ def execute(out, model, auth, browser_env, prompt, timeout=180, idle=90, platfor
         work.mkdir()
         home.mkdir()
         env = dict(HOME=str(base), CODEX_HOME=str(home), PATH="/usr/bin:/bin", LANG="en_US.UTF-8")
+        prefix, suffix = "", ""
+        deepseek = model == DEEPSEEK_MODEL
+        if deepseek and auth != "api-key":
+            raise ValueError("DeepSeek requires --auth api-key and LLM_API_KEY")
         if auth == "api-key":
-            key = os.environ.get("OPENAI_API_KEY")
+            name = codex_key_name(model)
+            key = os.environ.get(name)
             if not key:
-                raise ValueError("OPENAI_API_KEY is missing")
-            env["CODEX_API_KEY"] = key
+                raise ValueError(name + " is missing")
+            env["DEEPSEEK_API_KEY" if deepseek else "CODEX_API_KEY"] = key
+            if deepseek:
+                prefix, suffix = deepseek_config()
         else:
             source = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex")) / "auth.json"
             if not source.is_file():
@@ -153,7 +171,7 @@ def execute(out, model, auth, browser_env, prompt, timeout=180, idle=90, platfor
             check = subprocess.run([exe, "login", "status"], cwd=work, env=env, capture_output=True, timeout=15)
             if check.returncode or b"ChatGPT" not in check.stdout + check.stderr:
                 raise ValueError("no active ChatGPT login")
-        (home / "config.toml").write_text(config(work, out, browser_env, platform), encoding="utf-8")
+        (home / "config.toml").write_text(prefix + config(work, out, browser_env, platform) + suffix, encoding="utf-8")
         # Only our generated, isolated hook is trusted for this invocation. Sandbox and approvals stay enforced.
         argv = [exe, "exec", "--strict-config", "--ephemeral", "--ignore-rules", "--skip-git-repo-check",
                 "--dangerously-bypass-hook-trust", "--json", "-m", model, "-"]
@@ -183,7 +201,7 @@ def execute(out, model, auth, browser_env, prompt, timeout=180, idle=90, platfor
         if proc.returncode and status in ("completed", "incomplete"):
             hint = classify_error(errors.read_text(errors="replace")[-8192:])
             status = "cli_error" if hint == "turn_failed" else hint
-        return {"engine": "codex", "model": model, "auth": auth, "cli": CLI_VERSION,
+        return {"engine": "codex", "provider": "deepseek" if deepseek else "openai", "model": model, "auth": auth, "cli": CLI_VERSION,
                 "status": reason or status,
                 "exit_code": proc.returncode, "seconds": round(time.monotonic() - start, 2),
                 "usage": usage, "calls": calls}

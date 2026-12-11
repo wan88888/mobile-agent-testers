@@ -57,7 +57,7 @@ on:
         description: "Bug to reproduce instead of exploring: an issue (owner/repo#123 or its URL) or the steps as text. Agents follow it: read it first"
         default: ""
       model:
-        description: "Agent/model: sonnet (default), opus, haiku or a provider model for Claude Code; codex:MODEL for local-adapter Codex exploration"
+        description: "Agent/model: sonnet (default), opus, haiku or a provider model for Claude Code; codex:MODEL for Codex (codex:deepseek-flash uses LLM_API_KEY)"
         default: sonnet
       llm_base_url:
         description: "Optional: any Anthropic-compatible API instead of Claude (OpenRouter, DeepSeek, Kimi, GLM...), key in the LLM_API_KEY secret. Quality depends on how well the model reads screenshots and reasons: docs/cheaper-models.md"
@@ -99,6 +99,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       engine: ${{ steps.engine.outputs.engine }}
+      codex_key: ${{ steps.engine.outputs.key }}
       android: ${{ steps.m.outputs.android }}
       ios: ${{ steps.m.outputs.ios }}
       web: ${{ steps.m.outputs.web }}
@@ -122,9 +123,10 @@ jobs:
       - name: Check Codex credential configuration before builds
         if: steps.engine.outputs.engine == 'codex'
         env:
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          KEY_NAME: ${{ steps.engine.outputs.key }}
+          HAS_KEY: ${{ secrets[steps.engine.outputs.key] != '' }}
         run: |
-          test -n "$OPENAI_API_KEY" || { echo "::error::Configure the OPENAI_API_KEY Actions secret"; exit 1; }
+          test "$HAS_KEY" = true || { echo "::error::Configure the $KEY_NAME Actions secret"; exit 1; }
       - id: m
         env:
           A: ${{ inputs.android_personas }}
@@ -348,7 +350,7 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         env:
           MAT_ENGINE: ${{ needs.plan.outputs.engine }}
-          OPENAI_API_KEY: ${{ needs.plan.outputs.engine == 'codex' && secrets.OPENAI_API_KEY || '' }}
+          OPENAI_API_KEY: ${{ needs.plan.outputs.codex_key == 'OPENAI_API_KEY' && secrets.OPENAI_API_KEY || '' }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ needs.plan.outputs.engine == 'claude' && (inputs.replay_traces == '' || inputs.repair != '') && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
           ANTHROPIC_API_KEY: ${{ needs.plan.outputs.engine == 'claude' && (inputs.replay_traces == '' || inputs.repair != '') && secrets.ANTHROPIC_API_KEY || '' }}
           PERSONA: ${{ matrix.persona }}
@@ -364,7 +366,7 @@ jobs:
           BRIEF: ${{ inputs.bug_report != '' && inputs.brief == 'AGENT_BRIEF.md' && 'briefs/reproduce.md' || inputs.brief }}
           MODEL: ${{ inputs.model }}
           LLM_BASE_URL: ${{ inputs.llm_base_url }}
-          LLM_API_KEY: ${{ needs.plan.outputs.engine == 'claude' && (inputs.replay_traces == '' || inputs.repair != '') && secrets.LLM_API_KEY || '' }}
+          LLM_API_KEY: ${{ (needs.plan.outputs.codex_key == 'LLM_API_KEY' || (needs.plan.outputs.engine == 'claude' && (inputs.replay_traces == '' || inputs.repair != ''))) && secrets.LLM_API_KEY || '' }}
           BLOCK_HOSTS: ${{ inputs.block_hosts }}
           RECORD_VIDEO: ${{ inputs.record_video }}
           REPLAY_PATH: ${{ inputs.replay_path }}
@@ -488,7 +490,7 @@ jobs:
       - name: Agent
         env:
           MAT_ENGINE: ${{ needs.plan.outputs.engine }}
-          OPENAI_API_KEY: ${{ needs.plan.outputs.engine == 'codex' && secrets.OPENAI_API_KEY || '' }}
+          OPENAI_API_KEY: ${{ needs.plan.outputs.codex_key == 'OPENAI_API_KEY' && secrets.OPENAI_API_KEY || '' }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ needs.plan.outputs.engine == 'claude' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
           ANTHROPIC_API_KEY: ${{ needs.plan.outputs.engine == 'claude' && secrets.ANTHROPIC_API_KEY || '' }}
           PERSONA: ${{ matrix.persona }}
@@ -503,7 +505,7 @@ jobs:
           BRIEF: ${{ inputs.bug_report != '' && inputs.brief == 'AGENT_BRIEF.md' && 'briefs/reproduce.md' || inputs.brief }}
           MODEL: ${{ inputs.model }}
           LLM_BASE_URL: ${{ inputs.llm_base_url }}
-          LLM_API_KEY: ${{ needs.plan.outputs.engine == 'claude' && secrets.LLM_API_KEY || '' }}
+          LLM_API_KEY: ${{ (needs.plan.outputs.engine == 'claude' || needs.plan.outputs.codex_key == 'LLM_API_KEY') && secrets.LLM_API_KEY || '' }}
           BLOCK_HOSTS: ${{ inputs.block_hosts }}
           RECORD_VIDEO: ${{ inputs.record_video }}
         run: bash scripts/ios/run_agent.sh
@@ -572,7 +574,7 @@ jobs:
       - name: Browser + agent
         env:
           MAT_ENGINE: ${{ needs.plan.outputs.engine }}
-          OPENAI_API_KEY: ${{ needs.plan.outputs.engine == 'codex' && secrets.OPENAI_API_KEY || '' }}
+          OPENAI_API_KEY: ${{ needs.plan.outputs.codex_key == 'OPENAI_API_KEY' && secrets.OPENAI_API_KEY || '' }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ needs.plan.outputs.engine == 'claude' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
           ANTHROPIC_API_KEY: ${{ needs.plan.outputs.engine == 'claude' && secrets.ANTHROPIC_API_KEY || '' }}
           PERSONA: ${{ matrix.persona }}
@@ -588,7 +590,7 @@ jobs:
           BRIEF: ${{ inputs.bug_report != '' && inputs.brief == 'AGENT_BRIEF.md' && 'briefs/reproduce.md' || inputs.brief }}
           MODEL: ${{ inputs.model }}
           LLM_BASE_URL: ${{ inputs.llm_base_url }}
-          LLM_API_KEY: ${{ needs.plan.outputs.engine == 'claude' && secrets.LLM_API_KEY || '' }}
+          LLM_API_KEY: ${{ (needs.plan.outputs.engine == 'claude' || needs.plan.outputs.codex_key == 'LLM_API_KEY') && secrets.LLM_API_KEY || '' }}
           BLOCK_HOSTS: ${{ inputs.block_hosts }}
           RECORD_VIDEO: ${{ inputs.record_video }}
         run: |

@@ -80,9 +80,14 @@ applications, verifies that a tap and screenshot are refused, and checks relaunc
 
 In **Agent testers → Run workflow**, leave **model** at `sonnet` to keep Claude Code.
 A Claude model name or Anthropic-compatible provider keeps the existing runner.
-Enter `codex:<OpenAI model ID>` to use the same `scripts/run_agent.py` adapter as
-local runs. Store a key with access to that model in the **OPENAI_API_KEY**
-Actions secret. The planning step checks its presence, not its validity. No
+Enter `codex:<OpenAI model ID>` with the **OPENAI_API_KEY** Actions secret, or
+`codex:deepseek-flash` with a DeepSeek key in **LLM_API_KEY**. Both use the same
+`scripts/run_agent.py` adapter as local runs. For Codex leave `llm_base_url`
+empty: the DeepSeek provider uses its fixed Responses endpoint and a catalog
+that supports screenshots. For local DeepSeek runs use `--auth api-key` and
+set `LLM_API_KEY`; no ChatGPT login or OpenAI key is needed. A model value of
+`deepseek-flash` *without* the prefix still selects Claude Code and requires
+the Anthropic-compatible URL. The planning step checks key presence, not validity. No
 ChatGPT login is copied to the runner. Setup and artifact encryption keys are
 still required as described in the README.
 
