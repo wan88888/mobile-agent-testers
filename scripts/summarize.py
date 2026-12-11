@@ -15,6 +15,7 @@ the Slack or Discord message. SUMMARY_CREDIT=0 removes it everywhere.
 Usage: python3 scripts/summarize.py <collected_run_dir>"""
 import json, os, re, shutil, subprocess, sys
 from collections import defaultdict
+from agents.claude import command as claude_command
 from pathlib import Path
 from statistics import median
 
@@ -227,8 +228,7 @@ def group_with_claude(findings):
                         for f in findings)
     print(f"Grouping {len(findings)} reports with Claude (SUMMARY_GROUPING=1, on your Claude login)...", file=sys.stderr)
     try:
-        out = subprocess.run([exe, "-p", "--tools", "", "--allowedTools", "", "--output-format", "json",
-                              "--model", os.environ.get("SUMMARY_MODEL", "sonnet")],
+        out = subprocess.run(claude_command(os.environ.get("SUMMARY_MODEL", "sonnet"), "", "", exe=exe),
                              input=PROMPT.format(classes=", ".join(CLASSES), reports=reports),
                              capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600)
         text = json.loads(out.stdout).get("result", "")

@@ -1,5 +1,5 @@
 # One click: build the app for Android and iOS, then give one emulator or
-# simulator to each persona, each driven by a headless Claude Code agent.
+# simulator to each persona, each driven by the selected headless agent (Claude by default).
 # Everything readable (build logs, screenshots, reports) is encrypted with
 # results_public.pem before upload, because logs of a public repo are public.
 # Decrypt on your machine with: bash scripts/collect.sh <run id>
@@ -57,7 +57,7 @@ on:
         description: "Bug to reproduce instead of exploring: an issue (owner/repo#123 or its URL) or the steps as text. Agents follow it: read it first"
         default: ""
       model:
-        description: "Model: sonnet, opus, haiku (cheapest) or a full Claude id. With llm_base_url, the provider's model name"
+        description: "Agent/model: sonnet (default), opus, haiku or a provider model for Claude Code; codex:MODEL for local-adapter Codex exploration"
         default: sonnet
       llm_base_url:
         description: "Optional: any Anthropic-compatible API instead of Claude (OpenRouter, DeepSeek, Kimi, GLM...), key in the LLM_API_KEY secret. Quality depends on how well the model reads screenshots and reasons: docs/cheaper-models.md"
@@ -98,6 +98,7 @@ jobs:
   plan:
     runs-on: ubuntu-latest
     outputs:
+      engine: ${{ steps.engine.outputs.engine }}
       android: ${{ steps.m.outputs.android }}
       ios: ${{ steps.m.outputs.ios }}
       web: ${{ steps.m.outputs.web }}
@@ -113,16 +114,29 @@ jobs:
           TEMPLATE_KEY=3852fd09efc2d4fca26e8154e0595b241b82b850ddcc78bbee2961b03fb3a551
           KEY=$(sha256sum results_public.pem | cut -d' ' -f1)
           [ "$KEY" != "$TEMPLATE_KEY" ] || [ "$GITHUB_REPOSITORY" = pierridotite/mobile-agent-testers ] || { echo "::error::results_public.pem is still the template's key: run ./setup.sh, which creates your key and commits it"; exit 1; }
+      - name: Select the agent and validate its mission
+        id: engine
+        env:
+          DISPATCH_INPUTS: ${{ toJSON(inputs) }}
+        run: python3 scripts/ci_agent.py plan >> "$GITHUB_OUTPUT"
+      - name: Check Codex credential configuration before builds
+        if: steps.engine.outputs.engine == 'codex'
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          test -n "$OPENAI_API_KEY" || { echo "::error::Configure the OPENAI_API_KEY Actions secret"; exit 1; }
       - id: m
         env:
           A: ${{ inputs.android_personas }}
           I: ${{ inputs.ios_personas }}
           W: ${{ inputs.web_personas }}
           U: ${{ inputs.web_url }}
+          ENGINE: ${{ steps.engine.outputs.engine }}
         run: |
           { PERSONAS="$A" PLATFORM=android python3 scripts/matrix.py
             PERSONAS="$I" PLATFORM=ios python3 scripts/matrix.py
             PERSONAS="$W" PLATFORM=web python3 scripts/matrix.py; } >> "$GITHUB_OUTPUT"
+          [ "$ENGINE" != codex ] || exit 0  # the plan validated the local probe
           case "$(printf '%s' "$W" | tr -d ' ,')" in ""|none) ;; *) case "$U" in https://*|http://*) ;; *) echo "::error::web_personas needs web_url (https://...)"; exit 1 ;; esac ;; esac
 
   build-android:
@@ -260,7 +274,15 @@ jobs:
       - name: Decrypt APK
         env: { ARTIFACT_PASSPHRASE: "${{ secrets.ARTIFACT_PASSPHRASE }}" }
         run: openssl enc -d -aes-256-cbc -pbkdf2 -in app.apk.enc -out app.apk -pass env:ARTIFACT_PASSPHRASE
-      - run: pip install -q pillow && npm install -g --silent @anthropic-ai/claude-code
+      - if: needs.plan.outputs.engine == 'claude'
+        run: pip install -q pillow && npm install -g --silent @anthropic-ai/claude-code
+
+      - uses: actions/setup-python@v5
+        if: needs.plan.outputs.engine == 'codex'
+        with: { python-version: "3.12" }
+      - name: Install the pinned Codex adapter dependencies
+        if: needs.plan.outputs.engine == 'codex'
+        run: bash scripts/install_ci_codex.sh android
 
       # The emulator resolves DNS through the host (-dns-server 127.0.0.1):
       # dnsmasq answers 0.0.0.0 for blocked hosts, iptables drops their real IPs.
@@ -325,8 +347,10 @@ jobs:
       - name: Emulator + agent
         uses: reactivecircus/android-emulator-runner@v2
         env:
-          CLAUDE_CODE_OAUTH_TOKEN: ${{ (inputs.replay_traces == '' || inputs.repair != '') && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
-          ANTHROPIC_API_KEY: ${{ (inputs.replay_traces == '' || inputs.repair != '') && secrets.ANTHROPIC_API_KEY || '' }}
+          MAT_ENGINE: ${{ needs.plan.outputs.engine }}
+          OPENAI_API_KEY: ${{ needs.plan.outputs.engine == 'codex' && secrets.OPENAI_API_KEY || '' }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ needs.plan.outputs.engine == 'claude' && (inputs.replay_traces == '' || inputs.repair != '') && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
+          ANTHROPIC_API_KEY: ${{ needs.plan.outputs.engine == 'claude' && (inputs.replay_traces == '' || inputs.repair != '') && secrets.ANTHROPIC_API_KEY || '' }}
           PERSONA: ${{ matrix.persona }}
           DEVICE: ${{ matrix.device }}
           FONT_SCALE: ${{ matrix.font_scale }}
@@ -340,7 +364,7 @@ jobs:
           BRIEF: ${{ inputs.bug_report != '' && inputs.brief == 'AGENT_BRIEF.md' && 'briefs/reproduce.md' || inputs.brief }}
           MODEL: ${{ inputs.model }}
           LLM_BASE_URL: ${{ inputs.llm_base_url }}
-          LLM_API_KEY: ${{ (inputs.replay_traces == '' || inputs.repair != '') && secrets.LLM_API_KEY || '' }}
+          LLM_API_KEY: ${{ needs.plan.outputs.engine == 'claude' && (inputs.replay_traces == '' || inputs.repair != '') && secrets.LLM_API_KEY || '' }}
           BLOCK_HOSTS: ${{ inputs.block_hosts }}
           RECORD_VIDEO: ${{ inputs.record_video }}
           REPLAY_PATH: ${{ inputs.replay_path }}
@@ -401,11 +425,20 @@ jobs:
           mkdir -p app && tar xzf app-ios.tgz -C app
       - name: Latest Xcode
         run: sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
-      - name: Tools (AXe, Pillow, Claude Code)
+      - name: AXe
+        run: brew install -q cameroncooke/axe/axe
+      - name: Tools (Pillow, Claude Code)
+        if: needs.plan.outputs.engine == 'claude'
         run: |
-          brew install -q cameroncooke/axe/axe
           python3 -m pip install -q --break-system-packages pillow
           npm install -g --silent @anthropic-ai/claude-code
+
+      - uses: actions/setup-python@v5
+        if: needs.plan.outputs.engine == 'codex'
+        with: { python-version: "3.12" }
+      - name: Install the pinned Codex adapter dependencies
+        if: needs.plan.outputs.engine == 'codex'
+        run: bash scripts/install_ci_codex.sh ios
 
       # The simulator uses the Mac's network: /etc/hosts + pf block the hosts.
       - name: Block analytics and ad hosts
@@ -454,8 +487,10 @@ jobs:
 
       - name: Agent
         env:
-          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          MAT_ENGINE: ${{ needs.plan.outputs.engine }}
+          OPENAI_API_KEY: ${{ needs.plan.outputs.engine == 'codex' && secrets.OPENAI_API_KEY || '' }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ needs.plan.outputs.engine == 'claude' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
+          ANTHROPIC_API_KEY: ${{ needs.plan.outputs.engine == 'claude' && secrets.ANTHROPIC_API_KEY || '' }}
           PERSONA: ${{ matrix.persona }}
           TEXT_SIZE: ${{ matrix.text_size }}
           THEME: ${{ matrix.theme }}
@@ -468,7 +503,7 @@ jobs:
           BRIEF: ${{ inputs.bug_report != '' && inputs.brief == 'AGENT_BRIEF.md' && 'briefs/reproduce.md' || inputs.brief }}
           MODEL: ${{ inputs.model }}
           LLM_BASE_URL: ${{ inputs.llm_base_url }}
-          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          LLM_API_KEY: ${{ needs.plan.outputs.engine == 'claude' && secrets.LLM_API_KEY || '' }}
           BLOCK_HOSTS: ${{ inputs.block_hosts }}
           RECORD_VIDEO: ${{ inputs.record_video }}
         run: bash scripts/ios/run_agent.sh
@@ -502,6 +537,7 @@ jobs:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }   # no token in .git/config: the agent reads text the app wrote
       - name: Tools (Playwright with WebKit and Chromium, Claude Code)
+        if: needs.plan.outputs.engine == 'claude'
         run: |
           python3 -m pip install -q playwright==1.58.0 pillow
           python3 -m playwright install --with-deps webkit chromium > /dev/null
@@ -524,12 +560,21 @@ jobs:
           GH_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN || github.token }}
         run: bash scripts/bug_report.sh
 
+      - uses: actions/setup-python@v5
+        if: needs.plan.outputs.engine == 'codex'
+        with: { python-version: "3.12" }
+      - name: Install the pinned Codex adapter dependencies
+        if: needs.plan.outputs.engine == 'codex'
+        run: bash scripts/install_ci_codex.sh web
+
       # Hosts of block_hosts are blocked inside the browser (scripts/web/browser.py):
       # the tester is told where a link to one of them would have gone.
       - name: Browser + agent
         env:
-          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          MAT_ENGINE: ${{ needs.plan.outputs.engine }}
+          OPENAI_API_KEY: ${{ needs.plan.outputs.engine == 'codex' && secrets.OPENAI_API_KEY || '' }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ needs.plan.outputs.engine == 'claude' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
+          ANTHROPIC_API_KEY: ${{ needs.plan.outputs.engine == 'claude' && secrets.ANTHROPIC_API_KEY || '' }}
           PERSONA: ${{ matrix.persona }}
           DEVICE: ${{ matrix.device }}
           WEB_DEVICE: ${{ matrix.emulate }}
@@ -543,10 +588,12 @@ jobs:
           BRIEF: ${{ inputs.bug_report != '' && inputs.brief == 'AGENT_BRIEF.md' && 'briefs/reproduce.md' || inputs.brief }}
           MODEL: ${{ inputs.model }}
           LLM_BASE_URL: ${{ inputs.llm_base_url }}
-          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          LLM_API_KEY: ${{ needs.plan.outputs.engine == 'claude' && secrets.LLM_API_KEY || '' }}
           BLOCK_HOSTS: ${{ inputs.block_hosts }}
           RECORD_VIDEO: ${{ inputs.record_video }}
-        run: bash scripts/web/run_agent.sh
+        run: |
+          if [ "$MAT_ENGINE" = codex ]; then exec python3 scripts/ci_agent.py web; fi
+          exec bash scripts/web/run_agent.sh
 
       # The agent can Write (and the app's build code can write) to the workspace, and this step
       # runs a script by name afterwards: put the trusted scripts and the public key back first.

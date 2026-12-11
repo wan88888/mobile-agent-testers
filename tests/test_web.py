@@ -170,6 +170,8 @@ class RunAgentToolScope(unittest.TestCase):
             shutil.copy(ROOT / "scripts" / "llm_env.sh", work / "scripts" / "llm_env.sh")
             shutil.copy(ROOT / "scripts" / "web" / "run_agent.sh", work / "scripts" / "web" / "run_agent.sh")
 
+            shutil.copytree(ROOT / "scripts/agents", work / "scripts/agents")
+            shutil.copy(ROOT / "scripts/run_agent.py", work / "scripts/run_agent.py")
             args_file = work / "claude-args.txt"
             pid_file = work / "browser.pid"
 
@@ -183,6 +185,7 @@ class RunAgentToolScope(unittest.TestCase):
                 '    stop) [ -f "$FAKE_BROWSER_PID" ] && kill "$(cat "$FAKE_BROWSER_PID")" 2>/dev/null || true; exit 0 ;;\n'
                 "  esac\n"
                 "fi\n"
+                f'if [ "$1" = scripts/run_agent.py ]; then exec "{sys.executable}" "$@"; fi\n'
                 "exit 0\n",
                 encoding="utf-8",
             )
@@ -228,10 +231,12 @@ class RunAgentToolScope(unittest.TestCase):
             self.assertIn("Edit(./results/**)", allowed)
 
     def test_all_platforms_share_the_same_read_rules(self):
-        for rel in ("scripts/android/run_agent.sh", "scripts/ios/run_agent.sh", "scripts/web/run_agent.sh"):
-            text = (ROOT / rel).read_text(encoding="utf-8")
-            rules = re.findall(r"Read\([^)]*\)", text)
-            self.assertEqual(rules, EXPECTED_READ_RULES, rel)
+        sys.path.insert(0, str(ROOT / "scripts"))
+        from agents.claude import exploration
+        for platform in ("android", "ios", "web"):
+            argv = exploration(platform, "mission", "sonnet", 400, "Bash,Read,Write,Edit")
+            rules = re.findall(r"Read\([^)]*\)", argv[argv.index("--allowedTools") + 1])
+            self.assertEqual(rules, EXPECTED_READ_RULES, platform)
 
 
 PAGES = {

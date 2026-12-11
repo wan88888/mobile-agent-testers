@@ -66,11 +66,16 @@ class LlmEnv(unittest.TestCase):
             self.assertEqual(v["T"], "Bash,Read,Write,Edit")
 
     def test_every_agent_call_names_its_tools(self):
-        for runner in ("scripts/android/run_agent.sh", "scripts/ios/run_agent.sh", "scripts/web/run_agent.sh"):
-            text = (ROOT / runner).read_text()
-            calls = text.count("--max-turns")
-            self.assertGreater(calls, 0, runner)
-            self.assertEqual(text.count('--tools "$AGENT_TOOLS"'), calls, runner)
+        import sys
+        sys.path.insert(0, str(ROOT / "scripts"))
+        from agents.claude import exploration
+        for platform, turns in (("android", 200), ("android", 400), ("ios", 400), ("web", 400)):
+            cmd = exploration(platform, "one mission", "provider/model", turns, "Bash,Read,Write,Edit")
+            self.assertEqual(cmd[:-1], ["claude", "-p", "one mission", "--model", "provider/model",
+                             "--max-turns", str(turns), "--output-format", "json",
+                             "--tools", "Bash,Read,Write,Edit", "--allowedTools"])
+            self.assertEqual("Bash(adb:*)" in cmd[-1], platform == "android")
+            self.assertEqual("Write(./results/**)" in cmd[-1], platform != "web")
 
     def test_missing_key_stops_the_agent(self):
         out = source(LLM_BASE_URL="https://api.moonshot.ai/anthropic", MODEL="provider-model")

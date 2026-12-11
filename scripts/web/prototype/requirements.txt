@@ -1,0 +1,3 @@
+# Optional, for the local visual probe only. The Claude runners do not use MCP.
+mcp==1.30.0
+playwright==1.66.0

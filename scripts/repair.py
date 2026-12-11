@@ -24,6 +24,7 @@ import re
 import shutil
 import subprocess
 import time
+from agents.claude import command as claude_command
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -115,8 +116,7 @@ def read_rule(path):
 def ask_agent(prompt, env, run, folder, screenshot=None):
     """(proposal or None, cost fields). The agent may only read the attempt's screenshot."""
     allowed = read_rule(screenshot if screenshot is not None else folder / "screen.png")
-    args = ["claude", "-p", prompt, "--model", env.get("MODEL") or "sonnet", "--max-turns", "6",
-            "--output-format", "json", "--tools", "Read", "--allowedTools", allowed]
+    args = claude_command(env.get("MODEL") or "sonnet", "Read", allowed, prompt, 6)
     code, printed = run(args, str(ROOT), env, 600)
     (folder / "agent-output.json").write_text(printed, encoding="utf-8")
     try:

@@ -290,7 +290,18 @@ def model_of(path):
     return max(names, key=lambda name: written[name]) if names else None
 
 
-def build(log_lines, persona, app_id, now, model=None):
+def build(log_lines, persona, app_id, now, model=None, visible_only=False):
+    def load_nodes(path):
+        nodes = read_screen(path)
+        if visible_only:
+            # UIAutomator includes zero-area recycled list rows that Maestro
+            # cannot see. Keep the parent indices, but never count their names.
+            for node in nodes:
+                x1, y1, x2, y2 = node["bounds"]
+                if x2 <= x1 or y2 <= y1:
+                    node.update(label="", id="", names=[])
+        return nodes
+
     steps, params, values, skipped = [], [], {}, []
     nodes, width, height, screen, last_screen = [], 0, 0, None, None
     front = None   # the app that drew the last screen tree read: another one when the agent left the app
@@ -334,13 +345,13 @@ def build(log_lines, persona, app_id, now, model=None):
             continue
         kind = fields[1]
         if kind == "screen":
-            nodes = read_screen(fields[2])
+            nodes = load_nodes(fields[2])
             front = nodes[0]["package"] if nodes else None
             screen = last_screen = Path(fields[2]).stem
             if len(fields) >= 5 and fields[3].isdigit() and fields[4].isdigit():
                 width, height = int(fields[3]), int(fields[4])
         elif kind == "tree":   # saved by the pass-through adb just before a tap or a launch that follows no screenshot
-            seen = read_screen(fields[2])
+            seen = load_nodes(fields[2])
             nodes, front = (seen, seen[0]["package"]) if seen else (nodes, front)
         elif kind == "type":
             erase_from_the_end()
@@ -446,6 +457,8 @@ def main(argv=None):
     parser.add_argument("--personas", default="personas.json")
     parser.add_argument("--log")
     parser.add_argument("--agent-output")
+    parser.add_argument("--model", help="exploration model supplied by the host adapter")
+    parser.add_argument("--visible-only", action="store_true", help="ignore zero-area UI nodes when indexing selectors")
     parser.add_argument("--now")
     args = parser.parse_args(argv)
 
@@ -461,8 +474,8 @@ def main(argv=None):
     except (OSError, ValueError):
         pass
     now = args.now or datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    model = model_of(args.agent_output) if args.agent_output else None
-    trace, values, skipped = build(log.read_text(encoding="utf-8").splitlines(), persona, args.app_id, now, model)
+    model = args.model or (model_of(args.agent_output) if args.agent_output else None)
+    trace, values, skipped = build(log.read_text(encoding="utf-8").splitlines(), persona, args.app_id, now, model, args.visible_only)
     if len(trace["steps"]) < 2:
         print("trace: the agent did nothing that can be replayed, nothing written")
         return 0

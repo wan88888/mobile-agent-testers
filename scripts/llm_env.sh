@@ -11,7 +11,7 @@
 # - each request carries only the built-in tools the agents may use (AGENT_TOOLS),
 #   not the dozen others Claude Code would describe on every turn
 export FORCE_PROMPT_CACHING_5M="${FORCE_PROMPT_CACHING_5M:-1}"
-AGENT_TOOLS="${AGENT_TOOLS:-Bash,Read,Write,Edit}"
+export AGENT_TOOLS="${AGENT_TOOLS:-Bash,Read,Write,Edit}"
 if [ -n "${LLM_BASE_URL:-}" ]; then
   if [ -z "${LLM_API_KEY:-}" ]; then
     echo "llm_base_url is set, but the LLM_API_KEY secret is empty" >&2

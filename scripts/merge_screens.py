@@ -20,6 +20,7 @@ import re
 import shutil
 import subprocess
 import sys
+from agents.claude import command as claude_command
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -61,7 +62,7 @@ def ask_claude(cards, model):
     exe = shutil.which("claude")
     if not exe:
         sys.exit("The claude CLI is not installed: merge the cards by hand on the map instead.")
-    out = subprocess.run([exe, "-p", "--tools", "", "--allowedTools", "", "--output-format", "json", "--model", model],
+    out = subprocess.run(claude_command(model, "", "", exe=exe),
                          input=PROMPT.format(cards="\n".join(cards)), capture_output=True, text=True,
                          encoding="utf-8", errors="replace", timeout=600)
     answer = json.loads(out.stdout)

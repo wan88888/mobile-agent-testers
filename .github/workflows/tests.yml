@@ -29,3 +29,18 @@ jobs:
         run: |
           for f in $(git ls-files '*.sh'); do bash -n "$f"; done
           shellcheck -S warning $(git ls-files '*.sh')
+
+  codex-key-transport:
+    # Real CLI, synthetic bearer, loopback endpoint. Never uses repository/model credentials.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: bash scripts/install_ci_codex.sh android
+      - name: Check API-key transport without a model
+        env:
+          CODEX_KEY_TRANSPORT_TEST: '1'
+        run: python3 -m unittest discover -s tests -p test_codex_key_transport.py -v
