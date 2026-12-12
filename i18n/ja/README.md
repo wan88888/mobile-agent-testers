@@ -25,6 +25,9 @@
 
 </div>
 
+> [!TIP]
+> **Web サイトをテストしますか？**[web-agent-testers](https://github.com/pierridotite/web-agent-testers) は Claude Code からペルソナを演じるテスターをデスクトップとスマートフォンのブラウザで動かし、各経路を Playwright のテストに変えます。
+
 <p align="center"><a href="../../assets/launch-video.mp4"><img src="../../assets/launch-video.gif" alt="ローンチ動画（26 秒）。まず、20 人の AI テスターが同時に LocalSend を使う実際の画面録画：Android エミュレーター 10 台と iOS シミュレーター 10 台、14 言語。各端末に報告した問題の数が表示され、合計 103 件。続いて、デモアプリのダッシュボードのマップ：全画面、テスターごとの色のレーン、テストになるバグ、モデルなしで再生される経路。クリックで音声付きの動画を開きます。" width="100%"></a><br>
 <sub>端末の映像は LocalSend での実行の実際の画面録画、マップは<a href="../../demo-app/">デモアプリ</a>のダッシュボードです。 <a href="../../assets/launch-video.mp4">音声付き動画（MP4）</a> · <a href="../../assets/localsend-20.mp4">20 台の端末の録画全体</a> · <a href="../../docs/runs/localsend-20.md">端末ごとの実行記録</a></sub></p>
 
@@ -36,8 +39,6 @@ Swift、Kotlin Multiplatform、Capacitor、.NET MAUI に対応しています。
 
 公開リポジトリなら GitHub のランナーは無料です。費用はモデルの利用料だけで、Claude のサブスクリプションか
 API キーを使います。[これまでの実行](../../docs/runs/)では 1 台あたり約 0.15〜0.55 ドルでした。
-
-**Web サイト版：**[web-agent-testers](https://github.com/pierridotite/web-agent-testers) は Claude Code からペルソナを演じるテスターをデスクトップとスマートフォンのブラウザで動かし、各経路を Playwright のテストに変えます。
 
 ## クイックスタート
 

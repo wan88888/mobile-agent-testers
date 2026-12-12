@@ -23,6 +23,9 @@
 
 </div>
 
+> [!TIP]
+> **Testing a website?** [web-agent-testers](https://github.com/pierridotite/web-agent-testers) runs persona testers in desktop and phone browsers from Claude Code, and turns each path into a Playwright test.
+
 <p align="center"><a href="assets/launch-video.mp4"><img src="assets/launch-video.gif" alt="Launch video, 26 seconds. First, real screen recordings of 20 AI testers using LocalSend at the same time: 10 Android emulators and 10 iOS Simulators in 14 languages, each phone showing how many issues it reported, 103 in all. Then the dashboard's map of the demo app: every screen, one colored lane per tester, a bug turned into a test, and a path replayed with no model. Opens the video with sound." width="100%"></a><br>
 <sub>The phones are real screen recordings of the LocalSend run; the map is the dashboard on the <a href="demo-app/">demo app</a>. <a href="assets/launch-video.mp4">Video with sound (MP4)</a> · <a href="assets/localsend-20.mp4">The 20 phones, full recording</a> · <a href="docs/runs/localsend-20.md">The run, device by device</a></sub></p>
 
@@ -35,8 +38,6 @@ Multiplatform, Capacitor and .NET MAUI.
 
 GitHub's runners are free for public repos. You only pay for the model, with your
 Claude subscription or API key: about $0.15 to $0.55 per phone in [these runs](docs/runs/).
-
-**For websites:** [web-agent-testers](https://github.com/pierridotite/web-agent-testers) runs persona testers in desktop and phone browsers from Claude Code, and turns each path into a Playwright test.
 
 ## Quick start
 

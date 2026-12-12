@@ -23,6 +23,9 @@
 
 </div>
 
+> [!TIP]
+> **웹사이트를 테스트하나요?** [web-agent-testers](https://github.com/pierridotite/web-agent-testers)는 Claude Code에서 페르소나를 연기하는 테스터를 데스크톱과 휴대폰 브라우저로 실행하고, 각 경로를 Playwright 테스트로 바꿉니다.
+
 <p align="center"><a href="../../assets/launch-video.mp4"><img src="../../assets/launch-video.gif" alt="런칭 영상, 26초. 먼저 20명의 AI 테스터가 LocalSend를 동시에 사용하는 실제 화면 녹화: 14개 언어의 Android 에뮬레이터 10대와 iOS 시뮬레이터 10대, 각 휴대폰에 보고한 이슈 수가 표시되며 총 103개. 그다음 대시보드의 데모 앱 지도: 모든 화면, 테스터별 색상 레인, 테스트로 바뀐 버그, 모델 없이 재생되는 경로. 소리와 함께 영상이 열립니다." width="100%"></a><br>
 <sub>휴대폰 화면은 LocalSend 실행의 실제 화면 녹화이고, 지도는 <a href="../../demo-app/">데모 앱</a>의 대시보드입니다. <a href="../../assets/launch-video.mp4">소리 포함 영상(MP4)</a> · <a href="../../assets/localsend-20.mp4">20대 휴대폰 전체 녹화</a> · <a href="../../docs/runs/localsend-20.md">기기별 실행 기록</a></sub></p>
 
@@ -33,8 +36,6 @@ Multiplatform, Capacitor, .NET MAUI를 지원합니다.
 
 GitHub의 러너는 공개 저장소에서 무료입니다. 모델 비용만 Claude 구독 또는 API 키로 지불하면 됩니다:
 [이 실행들](../../docs/runs/)에서 휴대폰당 약 $0.15~$0.55입니다.
-
-**웹사이트용:** [web-agent-testers](https://github.com/pierridotite/web-agent-testers)는 Claude Code에서 페르소나를 연기하는 테스터를 데스크톱과 휴대폰 브라우저로 실행하고, 각 경로를 Playwright 테스트로 바꿉니다.
 
 ## 빠른 시작
 
