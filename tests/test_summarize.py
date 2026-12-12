@@ -48,6 +48,18 @@ class Summary(unittest.TestCase):
         self.assertEqual(sorted(self.scores), [6, 7, 8])
         self.assertEqual({f["persona"] for f in self.findings}, {"anna", "noah", "kenji"})
 
+    def test_smoke_with_zero_issues_counts_as_a_completed_persona(self):
+        with tempfile.TemporaryDirectory() as directory:
+            write_run(directory, {"amelie": {"score": 10, "issues": []}, "tom": "broken"})
+            cmd = [sys.executable, str(ROOT / "scripts/summarize.py"), directory]
+            env = dict(os.environ, SUMMARY_GROUPING="0")
+            summary = subprocess.check_output(cmd, env=env, text=True)
+            self.assertIn("No issues reported by 1 persona, average score 10.0/10.", summary)
+            self.assertNotIn("| Severity |", summary)
+            write_run(directory, FINDINGS)
+            summary = subprocess.check_output(cmd, env=env, text=True)
+            self.assertIn("5 reports from 4 personas", summary)
+
     def test_broken_findings_file_is_skipped(self):
         write_run(self.tmp.name, {"olga": "{not json"})
         self.assertEqual(len(summarize.load(self.tmp.name)[0]), 5)

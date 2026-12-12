@@ -255,7 +255,7 @@ def cell(s):
     return str(s).replace("|", "\\|").replace("\n", " ")
 
 
-def render(findings, scores, groups, by_claude, repro=None, walk=None):
+def render(findings, scores, groups, by_claude, repro=None, walk=None, completed=None):
     by_id = {f["id"]: f for f in findings}
     rows = []
     for g in groups:
@@ -265,7 +265,7 @@ def render(findings, scores, groups, by_claude, repro=None, walk=None):
                      "sev": min((f["severity"] for f in fs), key=lambda s: ORDER.get(s, 9)),
                      "screens": sorted({f["screen"] for f in fs if f["screen"]})})
     rows.sort(key=lambda r: (ORDER.get(r["sev"], 9), -len(r["personas"]), r["title"].lower()))
-    personas = sorted({f["persona"] for f in findings})
+    personas = {f["persona"] for f in findings}.union(completed or ())
     lines, reproduced = ["# Agent test summary", ""], bool(repro and repro[0])
     if reproduced:
         lines += render_reproduction(*repro)
@@ -275,7 +275,14 @@ def render(findings, scores, groups, by_claude, repro=None, walk=None):
         lines += ["## Everything else the agents reported" if reproduced else "## Issues", ""]
         if not findings:
             return "\n".join(lines + ["Nothing else." if reproduced else "No issues reported."]) + "\n"
-    head = f"{len(findings)} reports from {len(personas)} personas"
+    count = len(personas) if completed is not None else max(len(personas), len(scores))
+    testers = f"{count} persona" + ("s" if count != 1 else "")
+    if findings:
+        head = f"{len(findings)} reports from {testers}"
+    elif count:
+        head = f"No issues reported by {testers}"
+    else:
+        head = "No completed persona reports found"
     if scores:
         head += f", average score {sum(scores) / len(scores):.1f}/10"
     lines.append(head + ".")
@@ -288,7 +295,8 @@ def render(findings, scores, groups, by_claude, repro=None, walk=None):
                      "(one call on your Claude login, a few cents) to group the reports "
                      "that describe the same bug.")
     extra = (" Class |", "---|") if by_claude else ("", "")
-    lines += ["", "| Severity | Issue | Personas | Screen |" + extra[0], "|---|---|---|---|" + extra[1]]
+    if rows:
+        lines += ["", "| Severity | Issue | Personas | Screen |" + extra[0], "|---|---|---|---|" + extra[1]]
     for r in rows:
         lines.append(f"| {r['sev']} | {cell(r['title'])} | {len(r['personas'])} ({', '.join(r['personas'])}) "
                      f"| {cell(', '.join(r['screens']))} |" + (f" {r['class']} |" if by_claude else ""))
@@ -319,8 +327,10 @@ def main():
         sys.stdout.reconfigure(encoding="utf-8")
     findings, scores = load(sys.argv[1])
     groups = group_with_claude(findings)
+    # Empty issue lists still represent tests. Missing and malformed files do not.
+    completed = {name for name, data in per_persona(sys.argv[1]) if isinstance(data.get("issues"), list)}
     print(render(findings, scores, groups or group_by_title(findings), groups is not None,
-                 load_reproduction(sys.argv[1]), load_walkthrough(sys.argv[1])), end="")
+                 load_reproduction(sys.argv[1]), load_walkthrough(sys.argv[1]), completed), end="")
 
 
 if __name__ == "__main__":
