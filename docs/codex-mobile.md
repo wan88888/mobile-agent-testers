@@ -1,5 +1,7 @@
 # Codex mobile exploration
 
+The same mobile commands support [OpenCode, Gemini CLI and Goose](agent-cli.md) with their own selectors and API keys.
+
 The Android runner is for a **dedicated emulator**. It takes an installed package or a
 prebuilt APK (Android SDK Build Tools `aapt2` verifies its package before installation). Build the app outside the model workspace. Use the current supported Codex
 CLI and authentication setup from [the Web probe](codex-web.md); the Python environment

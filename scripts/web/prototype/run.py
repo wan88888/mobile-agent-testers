@@ -10,13 +10,17 @@ import tempfile
 import time
 from pathlib import Path
 
-from agents import Mission, WebSession, codex, execute
+from agents import Mission, WebSession, execute
+from agents.runtime import stop_group
+from agents.selection import select_model
 from .challenge import serve
 
 ROOT = Path(__file__).resolve().parents[3]
 
 
-def run(model, auth, destination):
+def run(model, auth, destination, engine="codex"):
+    selector = engine + ":" + model
+    selected = select_model(selector)
     from importlib.util import find_spec
     if any(find_spec(p) is None for p in ("mcp", "playwright")):
         raise ValueError("install the Web prototype dependencies first (docs/codex-web.md)")
@@ -26,11 +30,11 @@ def run(model, auth, destination):
     results.mkdir(parents=True)
     account = next(p for p in json.loads((ROOT / "personas.json").read_text()) if p["id"] == "amelie")
     prompt = (f"You are the QA tester {account['id']}. Profile: {account['profile']}. "
-              "Inspect the phone using mobile_web.observe. Follow the on-screen instructions by calling tap "
+              "Inspect the phone using the observe tool. Follow the on-screen instructions by calling tap "
               "with coordinates from the latest PNG. After the second correct tap read the receipt in the new PNG. "
               "Call finish with that exact receipt, an English Markdown QA report citing screenshot numbers, "
               "a score and an issues array. Do not invent issues. Then stop.")
-    record = {"engine": "codex", "model": model, "auth": auth, "status": "setup_error"}
+    record = {"engine": engine, "model": selected.model, "provider": selected.provider, "auth": auth, "status": "setup_error"}
     previous = signal.getsignal(signal.SIGTERM)
 
     def interrupt(*_):
@@ -60,7 +64,7 @@ def run(model, auth, destination):
                         time.sleep(.1)
                     else:
                         raise ValueError("browser readiness timed out")
-                    record = execute(Mission("web", "codex:" + model, prompt), WebSession(results, auth, env))
+                    record = execute(Mission("web", selector, prompt), WebSession(results, auth, env))
                     receipt = results / "receipt.txt"
                     if record["status"] == "completed":
                         audit = results.parent / "tool-audit.jsonl"
@@ -81,7 +85,7 @@ def run(model, auth, destination):
                             proc.wait(timeout=4)
                         except subprocess.TimeoutExpired:
                             pass
-                    codex.stop_group(proc)
+                    stop_group(proc)
     except OSError:
         if record["status"] == "verified":
             record["status"] = "cleanup_error"

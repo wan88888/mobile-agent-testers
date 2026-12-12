@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs inside android-emulator-runner once the emulator is up: checks that
 # blocked hosts are unreachable, applies the persona's phone settings,
-# installs the app and hands the emulator to Claude Code. The agent's output
+# installs the app and hands the emulator to the selected agent. The agent's output
 # goes to results/ (encrypted later), never to the public log.
 set -uo pipefail
 adb wait-for-device
@@ -28,7 +28,7 @@ export APP_ID
 # named `x; id` would run `id` on the emulator, as root when `adb root` ran above.
 # scripts/device_state.py already refuses such a value; the same rule applies here.
 case "$APP_ID" in ""|*[!A-Za-z0-9._-]*) echo "::error::invalid app id from the APK or app_id: refusing to pass it to adb"; exit 1 ;; esac
-if [ "${MAT_ENGINE:-claude}" != codex ]; then
+if [ "${MAT_ENGINE:-claude}" = claude ]; then
   adb install -r -g app.apk || adb install -r app.apk
 fi
 adb shell settings put system font_scale "${FONT_SCALE:-1.0}"
@@ -63,7 +63,7 @@ if [ -n "${NETWORK:-}" ]; then
   fi
 fi
 adb emu geo fix "${GEO#*,}" "${GEO%,*}" >/dev/null 2>&1   # longitude first
-if [ "${MAT_ENGINE:-claude}" != codex ]; then
+if [ "${MAT_ENGINE:-claude}" = claude ]; then
   adb shell monkey -p "$APP_ID" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
   adb logcat -c; sleep 5
 fi
@@ -137,7 +137,7 @@ map_agent() {
   python3 scripts/agent_status.py results/agent-output.json results/agent-errors.txt "$PERSONA" || true
   python3 scripts/ecr_trace.py "$dir" --persona "$PERSONA" --app-id "$APP_ID" --agent-output results/agent-output.json || true
 }
-if [ "${MAT_ENGINE:-claude}" = codex ]; then
+if [ "${MAT_ENGINE:-claude}" != claude ]; then
   python3 scripts/ci_agent.py android
   CODE=$?
 else
@@ -188,10 +188,10 @@ if [ -n "$REC" ]; then
   for f in $(adb shell ls /data/local/tmp/ | tr -d '\r' | grep '^rec_'); do adb pull "/data/local/tmp/$f" "results/$PERSONA/video/" >/dev/null 2>&1; done
 fi
 # 6. Optional: the path just written is replayed on the same phone, with no model (docs/replay.md)
-if [ "${MAT_ENGINE:-claude}" != codex ] && [ "${REPLAY_PATH:-false}" = true ]; then
+if [ "${MAT_ENGINE:-claude}" = claude ] && [ "${REPLAY_PATH:-false}" = true ]; then
   for d in "results/$PERSONA" "results/$PERSONA"/map-* "results/$PERSONA/agent"; do
     [ -f "$d/trace.json" ] && { python3 scripts/ecr_replay.py "$d" --ecr .ecr --persona "$PERSONA" || true; }   # never fails the run
   done
 fi
 echo "Agent finished (exit $CODE), $(find "results/$PERSONA" -type f | wc -l) files"
-[ "${MAT_ENGINE:-claude}" != codex ] || exit "$CODE"
+[ "${MAT_ENGINE:-claude}" = claude ] || exit "$CODE"

@@ -57,7 +57,7 @@ on:
         description: "Bug to reproduce instead of exploring: an issue (owner/repo#123 or its URL) or the steps as text. Agents follow it: read it first"
         default: ""
       model:
-        description: "Agent/model: sonnet (default), opus, haiku or a provider model for Claude Code; codex:MODEL for Codex (codex:deepseek-flash uses LLM_API_KEY)"
+        description: "Claude Code (default sonnet), codex:MODEL, gemini:MODEL, opencode:PROVIDER/MODEL or goose:PROVIDER/MODEL"
         default: sonnet
       llm_base_url:
         description: "Optional: any Anthropic-compatible API instead of Claude (OpenRouter, DeepSeek, Kimi, GLM...), key in the LLM_API_KEY secret. Quality depends on how well the model reads screenshots and reasons: docs/cheaper-models.md"
@@ -99,7 +99,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       engine: ${{ steps.engine.outputs.engine }}
-      codex_key: ${{ steps.engine.outputs.key }}
+      agent_key: ${{ steps.engine.outputs.key }}
       android: ${{ steps.m.outputs.android }}
       ios: ${{ steps.m.outputs.ios }}
       web: ${{ steps.m.outputs.web }}
@@ -120,8 +120,8 @@ jobs:
         env:
           DISPATCH_INPUTS: ${{ toJSON(inputs) }}
         run: python3 scripts/ci_agent.py plan >> "$GITHUB_OUTPUT"
-      - name: Check Codex credential configuration before builds
-        if: steps.engine.outputs.engine == 'codex'
+      - name: Check agent credential configuration before builds
+        if: steps.engine.outputs.engine != 'claude'
         env:
           KEY_NAME: ${{ steps.engine.outputs.key }}
           HAS_KEY: ${{ secrets[steps.engine.outputs.key] != '' }}
@@ -138,7 +138,7 @@ jobs:
           { PERSONAS="$A" PLATFORM=android python3 scripts/matrix.py
             PERSONAS="$I" PLATFORM=ios python3 scripts/matrix.py
             PERSONAS="$W" PLATFORM=web python3 scripts/matrix.py; } >> "$GITHUB_OUTPUT"
-          [ "$ENGINE" != codex ] || exit 0  # the plan validated the local probe
+          [ "$ENGINE" = claude ] || exit 0  # the plan validated the local probe
           case "$(printf '%s' "$W" | tr -d ' ,')" in ""|none) ;; *) case "$U" in https://*|http://*) ;; *) echo "::error::web_personas needs web_url (https://...)"; exit 1 ;; esac ;; esac
 
   build-android:
@@ -280,11 +280,16 @@ jobs:
         run: pip install -q pillow && npm install -g --silent @anthropic-ai/claude-code
 
       - uses: actions/setup-python@v5
-        if: needs.plan.outputs.engine == 'codex'
+        if: needs.plan.outputs.engine != 'claude'
         with: { python-version: "3.12" }
-      - name: Install the pinned Codex adapter dependencies
-        if: needs.plan.outputs.engine == 'codex'
-        run: bash scripts/install_ci_codex.sh android
+      - uses: actions/setup-node@v4
+        if: needs.plan.outputs.engine == 'gemini' || needs.plan.outputs.engine == 'opencode'
+        with: { node-version: "24" }
+      - name: Install the selected CLI and adapter dependencies
+        if: needs.plan.outputs.engine != 'claude'
+        env:
+          MAT_ENGINE: ${{ needs.plan.outputs.engine }}
+        run: bash scripts/install_ci_agent.sh android
 
       # The emulator resolves DNS through the host (-dns-server 127.0.0.1):
       # dnsmasq answers 0.0.0.0 for blocked hosts, iptables drops their real IPs.
@@ -350,9 +355,10 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         env:
           MAT_ENGINE: ${{ needs.plan.outputs.engine }}
-          OPENAI_API_KEY: ${{ needs.plan.outputs.codex_key == 'OPENAI_API_KEY' && secrets.OPENAI_API_KEY || '' }}
+          GEMINI_API_KEY: ${{ needs.plan.outputs.agent_key == 'GEMINI_API_KEY' && secrets.GEMINI_API_KEY || '' }}
+          OPENAI_API_KEY: ${{ needs.plan.outputs.agent_key == 'OPENAI_API_KEY' && secrets.OPENAI_API_KEY || '' }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ needs.plan.outputs.engine == 'claude' && (inputs.replay_traces == '' || inputs.repair != '') && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
-          ANTHROPIC_API_KEY: ${{ needs.plan.outputs.engine == 'claude' && (inputs.replay_traces == '' || inputs.repair != '') && secrets.ANTHROPIC_API_KEY || '' }}
+          ANTHROPIC_API_KEY: ${{ (needs.plan.outputs.agent_key == 'ANTHROPIC_API_KEY' || (needs.plan.outputs.engine == 'claude' && (inputs.replay_traces == '' || inputs.repair != ''))) && secrets.ANTHROPIC_API_KEY || '' }}
           PERSONA: ${{ matrix.persona }}
           DEVICE: ${{ matrix.device }}
           FONT_SCALE: ${{ matrix.font_scale }}
@@ -366,7 +372,7 @@ jobs:
           BRIEF: ${{ inputs.bug_report != '' && inputs.brief == 'AGENT_BRIEF.md' && 'briefs/reproduce.md' || inputs.brief }}
           MODEL: ${{ inputs.model }}
           LLM_BASE_URL: ${{ inputs.llm_base_url }}
-          LLM_API_KEY: ${{ (needs.plan.outputs.codex_key == 'LLM_API_KEY' || (needs.plan.outputs.engine == 'claude' && (inputs.replay_traces == '' || inputs.repair != ''))) && secrets.LLM_API_KEY || '' }}
+          LLM_API_KEY: ${{ (needs.plan.outputs.agent_key == 'LLM_API_KEY' || (needs.plan.outputs.engine == 'claude' && (inputs.replay_traces == '' || inputs.repair != ''))) && secrets.LLM_API_KEY || '' }}
           BLOCK_HOSTS: ${{ inputs.block_hosts }}
           RECORD_VIDEO: ${{ inputs.record_video }}
           REPLAY_PATH: ${{ inputs.replay_path }}
@@ -436,11 +442,16 @@ jobs:
           npm install -g --silent @anthropic-ai/claude-code
 
       - uses: actions/setup-python@v5
-        if: needs.plan.outputs.engine == 'codex'
+        if: needs.plan.outputs.engine != 'claude'
         with: { python-version: "3.12" }
-      - name: Install the pinned Codex adapter dependencies
-        if: needs.plan.outputs.engine == 'codex'
-        run: bash scripts/install_ci_codex.sh ios
+      - uses: actions/setup-node@v4
+        if: needs.plan.outputs.engine == 'gemini' || needs.plan.outputs.engine == 'opencode'
+        with: { node-version: "24" }
+      - name: Install the selected CLI and adapter dependencies
+        if: needs.plan.outputs.engine != 'claude'
+        env:
+          MAT_ENGINE: ${{ needs.plan.outputs.engine }}
+        run: bash scripts/install_ci_agent.sh ios
 
       # The simulator uses the Mac's network: /etc/hosts + pf block the hosts.
       - name: Block analytics and ad hosts
@@ -490,9 +501,10 @@ jobs:
       - name: Agent
         env:
           MAT_ENGINE: ${{ needs.plan.outputs.engine }}
-          OPENAI_API_KEY: ${{ needs.plan.outputs.codex_key == 'OPENAI_API_KEY' && secrets.OPENAI_API_KEY || '' }}
+          GEMINI_API_KEY: ${{ needs.plan.outputs.agent_key == 'GEMINI_API_KEY' && secrets.GEMINI_API_KEY || '' }}
+          OPENAI_API_KEY: ${{ needs.plan.outputs.agent_key == 'OPENAI_API_KEY' && secrets.OPENAI_API_KEY || '' }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ needs.plan.outputs.engine == 'claude' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
-          ANTHROPIC_API_KEY: ${{ needs.plan.outputs.engine == 'claude' && secrets.ANTHROPIC_API_KEY || '' }}
+          ANTHROPIC_API_KEY: ${{ (needs.plan.outputs.agent_key == 'ANTHROPIC_API_KEY' || needs.plan.outputs.engine == 'claude') && secrets.ANTHROPIC_API_KEY || '' }}
           PERSONA: ${{ matrix.persona }}
           TEXT_SIZE: ${{ matrix.text_size }}
           THEME: ${{ matrix.theme }}
@@ -505,7 +517,7 @@ jobs:
           BRIEF: ${{ inputs.bug_report != '' && inputs.brief == 'AGENT_BRIEF.md' && 'briefs/reproduce.md' || inputs.brief }}
           MODEL: ${{ inputs.model }}
           LLM_BASE_URL: ${{ inputs.llm_base_url }}
-          LLM_API_KEY: ${{ (needs.plan.outputs.engine == 'claude' || needs.plan.outputs.codex_key == 'LLM_API_KEY') && secrets.LLM_API_KEY || '' }}
+          LLM_API_KEY: ${{ (needs.plan.outputs.engine == 'claude' || needs.plan.outputs.agent_key == 'LLM_API_KEY') && secrets.LLM_API_KEY || '' }}
           BLOCK_HOSTS: ${{ inputs.block_hosts }}
           RECORD_VIDEO: ${{ inputs.record_video }}
         run: bash scripts/ios/run_agent.sh
@@ -563,20 +575,26 @@ jobs:
         run: bash scripts/bug_report.sh
 
       - uses: actions/setup-python@v5
-        if: needs.plan.outputs.engine == 'codex'
+        if: needs.plan.outputs.engine != 'claude'
         with: { python-version: "3.12" }
-      - name: Install the pinned Codex adapter dependencies
-        if: needs.plan.outputs.engine == 'codex'
-        run: bash scripts/install_ci_codex.sh web
+      - uses: actions/setup-node@v4
+        if: needs.plan.outputs.engine == 'gemini' || needs.plan.outputs.engine == 'opencode'
+        with: { node-version: "24" }
+      - name: Install the selected CLI and adapter dependencies
+        if: needs.plan.outputs.engine != 'claude'
+        env:
+          MAT_ENGINE: ${{ needs.plan.outputs.engine }}
+        run: bash scripts/install_ci_agent.sh web
 
       # Hosts of block_hosts are blocked inside the browser (scripts/web/browser.py):
       # the tester is told where a link to one of them would have gone.
       - name: Browser + agent
         env:
           MAT_ENGINE: ${{ needs.plan.outputs.engine }}
-          OPENAI_API_KEY: ${{ needs.plan.outputs.codex_key == 'OPENAI_API_KEY' && secrets.OPENAI_API_KEY || '' }}
+          GEMINI_API_KEY: ${{ needs.plan.outputs.agent_key == 'GEMINI_API_KEY' && secrets.GEMINI_API_KEY || '' }}
+          OPENAI_API_KEY: ${{ needs.plan.outputs.agent_key == 'OPENAI_API_KEY' && secrets.OPENAI_API_KEY || '' }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ needs.plan.outputs.engine == 'claude' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
-          ANTHROPIC_API_KEY: ${{ needs.plan.outputs.engine == 'claude' && secrets.ANTHROPIC_API_KEY || '' }}
+          ANTHROPIC_API_KEY: ${{ (needs.plan.outputs.agent_key == 'ANTHROPIC_API_KEY' || needs.plan.outputs.engine == 'claude') && secrets.ANTHROPIC_API_KEY || '' }}
           PERSONA: ${{ matrix.persona }}
           DEVICE: ${{ matrix.device }}
           WEB_DEVICE: ${{ matrix.emulate }}
@@ -590,11 +608,11 @@ jobs:
           BRIEF: ${{ inputs.bug_report != '' && inputs.brief == 'AGENT_BRIEF.md' && 'briefs/reproduce.md' || inputs.brief }}
           MODEL: ${{ inputs.model }}
           LLM_BASE_URL: ${{ inputs.llm_base_url }}
-          LLM_API_KEY: ${{ (needs.plan.outputs.engine == 'claude' || needs.plan.outputs.codex_key == 'LLM_API_KEY') && secrets.LLM_API_KEY || '' }}
+          LLM_API_KEY: ${{ (needs.plan.outputs.engine == 'claude' || needs.plan.outputs.agent_key == 'LLM_API_KEY') && secrets.LLM_API_KEY || '' }}
           BLOCK_HOSTS: ${{ inputs.block_hosts }}
           RECORD_VIDEO: ${{ inputs.record_video }}
         run: |
-          if [ "$MAT_ENGINE" = codex ]; then exec python3 scripts/ci_agent.py web; fi
+          if [ "$MAT_ENGINE" != claude ]; then exec python3 scripts/ci_agent.py web; fi
           exec bash scripts/web/run_agent.sh
 
       # The agent can Write (and the app's build code can write) to the workspace, and this step

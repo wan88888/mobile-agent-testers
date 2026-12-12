@@ -1,4 +1,4 @@
-"""Validate workflow dispatch, then stage the shared local Codex adapter's output for collect.sh."""
+"""Validate workflow dispatch, then stage the isolated agent's output for collect.sh."""
 import json
 import os
 from pathlib import Path
@@ -8,7 +8,7 @@ import sys
 import tempfile
 
 from agents import engine_for
-from agents.selection import codex_key_name
+from agents.selection import select_model
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB_PROBE = "local:visual-probe"
@@ -16,28 +16,30 @@ WEB_PROBE = "local:visual-probe"
 
 def select(inputs):
     model = inputs.get("model") or "sonnet"
-    if engine_for(model) == "claude":
+    engine = engine_for(model)
+    if engine == "claude":
         if inputs.get("web_url") == WEB_PROBE:
-            raise ValueError("the local visual probe requires a codex: model")
+            raise ValueError("the local visual probe requires an explicit CLI prefix")
         return "claude"
     for name in ("llm_base_url", "bug_report", "replay_traces", "repair"):
         if inputs.get(name):
-            raise ValueError(f"{name} is not supported by Codex exploration")
+            raise ValueError(f"{name} is not supported by {engine} exploration")
     if inputs.get("brief", "AGENT_BRIEF.md") != "AGENT_BRIEF.md" or inputs.get("map", "none") != "none":
-        raise ValueError("Codex uses a blind mission; custom briefs and maps require Claude")
+        raise ValueError("Custom briefs and maps require Claude")
     web = (inputs.get("web_personas") or "none").strip()
     if web not in ("", "none") and (web != "amelie" or inputs.get("web_url") != WEB_PROBE):
-        raise ValueError("Codex Web currently requires web_personas=amelie and web_url=local:visual-probe")
+        raise ValueError("The Web probe requires web_personas=amelie and web_url=local:visual-probe")
     if web == "amelie" and inputs.get("record_video") in (True, "true"):
-        raise ValueError("video is not available in the Codex Web probe")
-    return "codex"
+        raise ValueError("video is not available in the Web probe")
+    return engine
 
 
 def run(platform):
     model, persona = os.environ["MODEL"], os.environ["PERSONA"]
-    if engine_for(model) != "codex" or platform not in ("android", "ios", "web"):
-        raise ValueError("expected a Codex platform and model")
-    key = codex_key_name(model[6:])
+    selected = select_model(model)
+    if selected.engine == "claude" or platform not in ("android", "ios", "web"):
+        raise ValueError("expected a supported platform and isolated CLI model")
+    key = selected.key
     if not os.environ.get(key):
         raise ValueError(f"configure the {key} Actions secret")
     with tempfile.TemporaryDirectory(dir=os.environ["RUNNER_TEMP"], prefix="mat-ci-") as tmp:
@@ -84,8 +86,8 @@ if __name__ == "__main__":
             inputs = json.loads(os.environ["DISPATCH_INPUTS"])
             engine = select(inputs)
             print("engine=" + engine)
-            if engine == "codex":
-                print("key=" + codex_key_name(inputs["model"][6:]))
+            if engine != "claude":
+                print("key=" + select_model(inputs["model"]).key)
         else:
             sys.exit(run(*sys.argv[1:]))
     except (OSError, ValueError, subprocess.SubprocessError) as exc:

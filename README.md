@@ -29,7 +29,7 @@
 <p align="center"><a href="assets/launch-video.mp4"><img src="assets/launch-video.gif" alt="Launch video, 26 seconds. First, real screen recordings of 20 AI testers using LocalSend at the same time: 10 Android emulators and 10 iOS Simulators in 14 languages, each phone showing how many issues it reported, 103 in all. Then the dashboard's map of the demo app: every screen, one colored lane per tester, a bug turned into a test, and a path replayed with no model. Opens the video with sound." width="100%"></a><br>
 <sub>The phones are real screen recordings of the LocalSend run; the map is the dashboard on the <a href="demo-app/">demo app</a>. <a href="assets/launch-video.mp4">Video with sound (MP4)</a> · <a href="assets/localsend-20.mp4">The 20 phones, full recording</a> · <a href="docs/runs/localsend-20.md">The run, device by device</a></sub></p>
 
-No test scripts to write. Each tester is a Claude Code agent with its own iOS
+No test scripts to write. By default, each tester is a Claude Code agent with its own iOS
 Simulator or Android emulator on GitHub Actions. It plays a persona (iPhone SE
 in Swedish at the largest text size, Pixel 7 at 200%, iPad in German, Arabic
 right to left...), uses your app like a new user (or runs through the feature you
@@ -43,7 +43,7 @@ Claude subscription or API key: about $0.15 to $0.55 per phone in [these runs](d
 
 ```bash
 gh repo create my-testers --public --template pierridotite/mobile-agent-testers --clone
-cd my-testers && ./setup.sh           # key pair + secrets + Claude token (Windows: .\setup.ps1)
+cd my-testers && ./setup.sh           # key pair + secrets + model credential (Windows: .\setup.ps1)
 gh workflow run agent-testers.yml     # demo: 2 Android + 2 iOS testers, ~20 min
 bash scripts/collect.sh <run id>      # decrypts reports, writes runs/<id>/SUMMARY.md
 ```
@@ -122,9 +122,7 @@ Open-source apps, with nothing planted. On [LocalSend](https://github.com/locals
 
 34 of LocalSend's 46 bugs had nothing to do with text size or accessibility: broken flows, silent failures, missing translations, tablet layouts. Screenshots, every finding and the commands to run them again: [docs/examples.md](docs/examples.md).
 
-In GitHub Actions, **model** defaults to `sonnet` (Claude Code). Use `codex:<OpenAI model ID>` or `codex:deepseek-flash` to select Codex CLI; see [Actions setup and supported modes](docs/codex-mobile.md#github-actions-select-the-engine).
-
-Local Codex runs: [Android and iOS simulator blind testing, with model-free replay on Android](docs/codex-mobile.md) · [Web visual probe](docs/codex-web.md).
+In GitHub Actions, **model** defaults to `sonnet` (Claude Code). Choose **OpenCode**, **Codex CLI**, **Gemini CLI** or **Goose** for Android and iOS exploration or the local Web visual probe. See [CLI selectors, credentials and local commands](docs/agent-cli.md).
 
 ## Contributing
 

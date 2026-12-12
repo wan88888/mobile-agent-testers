@@ -1,5 +1,7 @@
 # Codex Web visual probe
 
+See [agent CLI setup](agent-cli.md) for OpenCode, Gemini CLI and Goose.
+
 The existing Android, iOS and Web runners default to Claude Code and retain their
 previous grants, prompts, output files and model selection. The common entry
 point is `scripts/run_agent.py`. The Web probe runs **only a local
@@ -15,8 +17,7 @@ python -m pip install -r scripts/web/prototype/requirements.txt
 PLAYWRIGHT_SKIP_BROWSER_GC=1 python -m playwright install --only-shell chromium
 ```
 
-The experimental adapter checks for the exact tested CLI build
-(`codex-cli 0.176.0-alpha.10`; Actions installs the matching native npm package).
+The adapter accepts `codex-cli 0.176.0-alpha.10` (pinned in Actions) and `codex-cli 0.177.1`.
 The hook and permission profile are version-specific. Requalify them before
 enabling another CLI build. Choose a vision-capable model available to your account.
 

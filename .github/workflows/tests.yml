@@ -27,22 +27,36 @@ jobs:
       - name: Shell scripts
         if: matrix.python == '3.13'
         run: |
-          for f in $(git ls-files '*.sh'); do bash -n "$f"; done
-          shellcheck -S warning $(git ls-files '*.sh')
+          git ls-files -z '*.sh' | xargs -0 -n1 bash -n
+          git ls-files -z '*.sh' | xargs -0 shellcheck -S warning
 
-  codex-key-transport:
+  cli-transport:
     # Real CLI, synthetic bearer, loopback endpoint. Never uses repository/model credentials.
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [codex, opencode, gemini, goose]
+    env:
+      MAT_ENGINE: ${{ matrix.engine }}
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - run: bash scripts/install_ci_codex.sh android
+      - uses: actions/setup-node@v4
+        with: { node-version: "24" }
+      - run: bash scripts/install_ci_agent.sh web
+      - name: Exercise browser and MCP with a scripted model
+        env:
+          MAT_CLI_TEST: ${{ matrix.engine }}
+        run: python3 -m unittest discover -s tests -p test_cli_web_transport.py -v
       - name: Check API-key transport without a model
+        if: matrix.engine == 'codex'
         env:
           CODEX_KEY_TRANSPORT_TEST: '1'
         run: python3 -m unittest discover -s tests -p test_codex_key_transport.py -v
       - name: Check mobile report submission through MCP
+        if: matrix.engine == 'codex'
         run: python3 -m unittest discover -s tests -p test_mobile_finish_mcp.py -v

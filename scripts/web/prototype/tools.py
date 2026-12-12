@@ -64,6 +64,9 @@ def main():
     from mcp.types import ImageContent, TextContent
     import base64
     server = FastMCP("mobile-web")
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    from agents.capabilities import register_tool
+    tool = register_tool(server, "web")
     session = Session(Path(sys.argv[1]))
 
     def frame(snapshot):
@@ -71,17 +74,17 @@ def main():
         return [TextContent(type="text", text=f"Screenshot {name}: {session.size[0]}x{session.size[1]} CSS pixels"),
                 ImageContent(type="image", mimeType="image/png", data=base64.b64encode(png).decode())]
 
-    @server.tool()
+    @tool
     def observe():
         """Look at the current viewport. Returns an actual PNG."""
         return frame(session.observe())
 
-    @server.tool()
+    @tool
     def tap(x: int, y: int):
         """Tap a point from the latest screenshot and look at the resulting PNG."""
         return frame(session.tap(x, y))
 
-    @server.tool()
+    @tool
     def finish(receipt: str, report: str, score: int, issues: list):
         """Submit the visible receipt, Markdown QA report, score (0-10), and verified issues (empty list if none)."""
         session.finish(receipt, report, score, issues)

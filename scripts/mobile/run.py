@@ -11,7 +11,8 @@ import sys
 import tempfile
 import time
 
-from agents import Mission, MobileSession, execute
+from agents import Mission, MobileSession, execute, preflight
+from agents.selection import select_model
 import color_filter
 
 SCRIPTS = Path(__file__).resolve().parents[1]
@@ -98,11 +99,13 @@ def run(args):
     persona = next((p for p in personas if p["id"] == args.persona and p["platform"] == args.platform), None)
     if persona is None:
         raise ValueError("unknown persona for platform")
+    selected = select_model(args.model)
+    preflight(selected, args.auth)
     out = Path(args.out).resolve()
     out.mkdir(mode=0o700, parents=True, exist_ok=False)
     folder = out / "results" / persona["id"]
     folder.mkdir(parents=True)
-    status = {"engine": "codex", "model": args.model[6:], "platform": args.platform, "status": "setup_error"}
+    status = {"engine": selected.engine, "model": selected.model, "provider": selected.provider, "platform": args.platform, "status": "setup_error"}
     def interrupt(*_):
         raise KeyboardInterrupt()
     previous = signal.signal(signal.SIGTERM, interrupt)
@@ -134,7 +137,7 @@ def run(args):
             status["status"] = "finished" if confirmed else "incomplete_report"
         if args.platform == "android":
             cli(sys.executable, str(SCRIPTS / "ecr_trace.py"), str(folder), "--persona", persona["id"],
-                "--app-id", args.app_id, "--personas", str(ROOT / "personas.json"), "--visible-only", "--model", args.model[6:])
+                "--app-id", args.app_id, "--personas", str(ROOT / "personas.json"), "--visible-only", "--model", selected.model)
         status["screenshots"] = len(list(folder.glob("[0-9][0-9].png")))
         status["trace"] = (folder / "trace.json").is_file()
         if args.platform == "android" and not status["trace"] and status["status"] == "finished":

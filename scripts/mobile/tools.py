@@ -122,16 +122,19 @@ def main():
         screen: str
         screens: list[Annotated[str, Field(pattern=r"^[0-9]{2}$")]]
 
+    sys.path.insert(0, str(SCRIPTS))
+    from agents.capabilities import register_tool
+
     out = Path(sys.argv[1])
     platform = "ios" if "IOS_AXE" in os.environ else "android"
     if platform == "ios":
         sys.path.insert(0, str(Path(__file__).resolve().parent))
-        sys.path.insert(0, str(SCRIPTS))
         from ios_client import IOS
         device = IOS(out)
     else:
         device = Android(out)
     server = FastMCP("mobile-" + platform)
+    tool = register_tool(server, platform)
     screens = set()
     commands = 0
     done = False
@@ -154,37 +157,37 @@ def main():
         device.action(kind, args)
         return frame()
 
-    @server.tool()
+    @tool
     def observe():
         """Inspect the current screen and its UI elements."""
         return frame()
 
-    @server.tool()
+    @tool
     def tap(x: int, y: int):
         """Tap in the coordinates reported by observe and return the next screen."""
         return act("tap", x, y)
 
-    @server.tool()
+    @tool
     def swipe(x1: int, y1: int, x2: int, y2: int):
         """Swipe within the current viewport."""
         return act("swipe", x1, y1, x2, y2)
 
-    @server.tool()
+    @tool
     def type_text(text: str):
         """Enter short synthetic text in the focused field. Android replaces it; iOS types at the cursor."""
         return act("type_text", text)
 
-    @server.tool()
+    @tool
     def back():
         """Press Android Back, or swipe back inside the app on iOS."""
         return act("back")
 
-    @server.tool()
+    @tool
     def relaunch():
         """Return to the bound app without clearing its data."""
         return act("relaunch")
 
-    @server.tool()
+    @tool
     def finish(report: Annotated[str, Field(min_length=30, max_length=24000)],
                score: Annotated[int, Field(ge=0, le=10)], issues: list[Finding]):
         """Submit once. Put reproduction steps, actual and expected behavior in report.

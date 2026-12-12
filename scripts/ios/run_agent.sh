@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Simulator booted: checks blocked hosts, applies the persona's settings,
-# installs and launches the app, then hands the simulator to Claude Code.
+# installs and launches the app, then hands the simulator to the selected agent.
 set -uo pipefail
 : "${UDID:?}"
 mkdir -p "results/$PERSONA"
@@ -26,7 +26,7 @@ if [ -n "${COLOR_FILTER:-}" ]; then
 fi
 xcrun simctl location "$UDID" set "$GEO" 2>/dev/null || true
 APP=$(find app -maxdepth 2 -name '*.app' -type d | head -1)
-if [ "${MAT_ENGINE:-claude}" != codex ]; then
+if [ "${MAT_ENGINE:-claude}" = claude ]; then
   xcrun simctl install "$UDID" "$APP" || { echo "install failed"; exit 1; }
 fi
 # The bundle id inside the app wins: it often differs from the Android package
@@ -35,7 +35,7 @@ BID=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist" 2
 if [ -n "$BID" ] && [ "$BID" != "$APP_ID" ]; then echo "Bundle id read from the app (differs from app_id)"; APP_ID=$BID; fi
 export APP_ID
 case "$APP_ID" in ""|*[!A-Za-z0-9._-]*) echo "::error::invalid bundle id from the app or app_id: refusing to launch it"; exit 1 ;; esac
-if [ "${MAT_ENGINE:-claude}" != codex ]; then
+if [ "${MAT_ENGINE:-claude}" = claude ]; then
   xcrun simctl launch "$UDID" "$APP_ID"; sleep 8
   # First capture stores the screen width in points for gesture.sh
   python3 scripts/ios/screen.py "$RUNNER_TEMP/warmup" 00 >/dev/null 2>&1 || true
@@ -49,7 +49,7 @@ if [ "${RECORD_VIDEO:-false}" = true ]; then
   REC=$!; set +m; sleep 2
 fi
 # The agent (another model API if llm_base_url is set)
-if [ "${MAT_ENGINE:-claude}" = codex ]; then
+if [ "${MAT_ENGINE:-claude}" != claude ]; then
   python3 scripts/ci_agent.py ios
   CODE=$?
 else
@@ -65,4 +65,4 @@ if [ -n "$REC" ]; then
   cat "$RUNNER_TEMP/rec.log"; ls -l "results/$PERSONA/video"
 fi
 echo "Agent finished (exit $CODE), $(ls "results/$PERSONA" | wc -l) files"
-[ "${MAT_ENGINE:-claude}" != codex ] || exit "$CODE"
+[ "${MAT_ENGINE:-claude}" = claude ] || exit "$CODE"

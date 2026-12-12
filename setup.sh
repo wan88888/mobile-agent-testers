@@ -2,7 +2,7 @@
 # One-time setup of a testers repo (run it from the repo you created from this template):
 #  1. creates the key pair that encrypts results (private half stays on this machine)
 #  2. sets the ARTIFACT_PASSPHRASE secret
-#  3. asks for your Claude token (subscription) or API key and stores it as a secret
+#  3. asks for a model credential and stores it as a secret
 #  4. commits and pushes the public key
 set -euo pipefail
 command -v gh >/dev/null || { echo "Install the GitHub CLI first: https://cli.github.com"; exit 1; }
@@ -28,19 +28,27 @@ if ! grep -qx ARTIFACT_PASSPHRASE <<<"$SECRETS"; then
   openssl rand -hex 32 | gh secret set ARTIFACT_PASSPHRASE
   echo "Secret ARTIFACT_PASSPHRASE set"
 fi
-if ! grep -qxE 'CLAUDE_CODE_OAUTH_TOKEN|ANTHROPIC_API_KEY' <<<"$SECRETS"; then
+CHOICE=""
+if ! grep -qxE 'CLAUDE_CODE_OAUTH_TOKEN|ANTHROPIC_API_KEY|OPENAI_API_KEY|GEMINI_API_KEY|LLM_API_KEY' <<<"$SECRETS"; then
   echo
-  echo "Claude access. Either:"
-  echo "  1) a Claude Pro/Max subscription: run 'claude setup-token' in another terminal and paste the token"
-  echo "  2) an Anthropic API key (pay per token)"
-  CHOICE=""
-  while [ "$CHOICE" != 1 ] && [ "$CHOICE" != 2 ]; do read -rp "Choose 1 or 2: " CHOICE; done
-  if [ "$CHOICE" = 1 ]; then
-    NAME=CLAUDE_CODE_OAUTH_TOKEN PREFIX=sk-ant-oat KIND="token from claude setup-token"
-    command -v claude >/dev/null || echo "Claude Code is not installed here: npm install -g @anthropic-ai/claude-code, then claude setup-token"
-  else
-    NAME=ANTHROPIC_API_KEY PREFIX=sk-ant-api KIND="Anthropic API key"
-  fi
+  echo "Choose a credential (see docs/agent-cli.md for supported models)"
+  echo "  1) Claude subscription token from claude setup-token"
+  echo "  2) Anthropic API key"
+  echo "  openai) OpenAI API key"
+  echo "  gemini) Gemini API key"
+  echo "  deepseek) DeepSeek API key for codex:deepseek-flash"
+  while :; do
+    read -rp "Choose 1, 2, openai, gemini or deepseek: " CHOICE
+    case "$CHOICE" in
+      1) NAME=CLAUDE_CODE_OAUTH_TOKEN PREFIX=sk-ant-oat KIND="token from claude setup-token" ;;
+      2) NAME=ANTHROPIC_API_KEY PREFIX=sk-ant-api KIND="Anthropic API key" ;;
+      openai) NAME=OPENAI_API_KEY PREFIX="" ;;
+      gemini) NAME=GEMINI_API_KEY PREFIX="" ;;
+      deepseek) NAME=LLM_API_KEY PREFIX="" ;;
+      *) continue ;;
+    esac
+    break
+  done
   while :; do
     read -rsp "Paste it (hidden): " VALUE; echo
     VALUE=$(printf '%s' "$VALUE" | tr -d '[:space:]')
@@ -58,16 +66,27 @@ if ! grep -qxE 'CLAUDE_CODE_OAUTH_TOKEN|ANTHROPIC_API_KEY' <<<"$SECRETS"; then
   printf '%s' "$VALUE" | gh secret set "$NAME"
   unset VALUE
   echo "Secret $NAME set"
+  SECRETS="$NAME"
 fi
 
 if ! git diff --quiet -- results_public.pem 2>/dev/null || ! git ls-files --error-unmatch results_public.pem >/dev/null 2>&1; then
   git add results_public.pem && git commit -qm "Add results public key" && git push -q
   echo "Public key committed and pushed"
 fi
+MODEL_ARG=""
+if ! grep -qxE 'CLAUDE_CODE_OAUTH_TOKEN|ANTHROPIC_API_KEY' <<<"$SECRETS"; then
+  if grep -qx OPENAI_API_KEY <<<"$SECRETS"; then MODEL_ARG=" -f model=codex:gpt-5"
+  elif grep -qx GEMINI_API_KEY <<<"$SECRETS"; then MODEL_ARG=" -f model=gemini:gemini-2.5-flash"
+  elif [ "${CHOICE:-}" = deepseek ]; then MODEL_ARG=" -f model=codex:deepseek-flash"
+  else
+    echo "LLM_API_KEY already exists. Choose the matching provider and model in Agent testers."
+    exit 0
+  fi
+fi
 cat <<MSG
 
 Done. Run the demo (2 Android + 2 iOS testers on the demo app, about 20 min):
-  gh workflow run agent-testers.yml
+  gh workflow run agent-testers.yml$MODEL_ARG
 Follow it:
   gh run watch
 Then download and decrypt the reports:
