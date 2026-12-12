@@ -13,7 +13,7 @@
 ![Claude Code plugin](https://img.shields.io/badge/Claude%20Code-plugin-orange)
 [![Paper](https://img.shields.io/badge/paper-Explore--Compile--Replay-18181B)](https://doi.org/10.5281/zenodo.24565285)
 
-**[应用实例](docs/examples.md)** · **[仪表盘演示](https://pierridotite.github.io/mobile-agent-testers/)** · **[对比](../../docs/compare.md)** · **[常见问题](docs/faq.md)** · **[角色](../../personas.json)** · **[参与贡献](../../CONTRIBUTING.md)**
+**[应用实例](docs/examples.md)** · **[飞书群 Web 测试助手](../../docs/feishu.md)** · **[仪表盘演示](https://pierridotite.github.io/mobile-agent-testers/)** · **[对比](../../docs/compare.md)** · **[常见问题](docs/faq.md)** · **[角色](../../personas.json)** · **[参与贡献](../../CONTRIBUTING.md)**
 
 <sub>[English](../../README.md) · 简体中文 · [日本語](../ja/README.md) · [Español](../es/README.md) · [Português](../pt-BR/README.md) · [Tiếng Việt](../vi/README.md) · [Türkçe](../tr/README.md) · [Deutsch](../de/README.md) · [हिन्दी](../hi/README.md) · [한국어](../ko/README.md) · [العربية](../ar/README.md) · [Русский](../ru/README.md) · [Bahasa Indonesia](../id/README.md) · [Italiano](../it/README.md)</sub>
 
