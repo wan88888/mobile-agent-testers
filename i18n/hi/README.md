@@ -25,6 +25,9 @@
 
 </div>
 
+> [!TIP]
+> **वेबसाइट टेस्ट करनी है?** [web-agent-testers](https://github.com/pierridotite/web-agent-testers) Claude Code से persona निभाने वाले टेस्टर को डेस्कटॉप और फ़ोन ब्राउज़र में चलाता है, और हर रास्ते को एक Playwright टेस्ट में बदल देता है।
+
 <p align="center"><a href="../../assets/launch-video.mp4"><img src="../../assets/launch-video.gif" alt="लॉन्च वीडियो, 26 सेकंड। पहले 20 AI टेस्टर के एक साथ LocalSend इस्तेमाल करते हुए असली स्क्रीन रिकॉर्डिंग: 14 भाषाओं में 10 Android एमुलेटर और 10 iOS सिम्युलेटर, हर फ़ोन पर उसके रिपोर्ट किए सुधारों की संख्या, कुल 103। फिर डैशबोर्ड का डेमो ऐप का नक्शा: हर स्क्रीन, हर टेस्टर की एक रंगीन लेन, एक बग जो टेस्ट बन गया, और बिना मॉडल के दोबारा चलाया गया एक रास्ता। आवाज़ के साथ वीडियो खुलता है।" width="100%"></a><br>
 <sub>फ़ोन की तस्वीरें LocalSend रन की असली स्क्रीन रिकॉर्डिंग हैं; नक्शा <a href="../../demo-app/">डेमो ऐप</a> पर डैशबोर्ड का है। <a href="../../assets/launch-video.mp4">आवाज़ के साथ वीडियो (MP4)</a> · <a href="../../assets/localsend-20.mp4">20 फ़ोन, पूरी रिकॉर्डिंग</a> · <a href="../../docs/runs/localsend-20.md">वही रन, डिवाइस दर डिवाइस</a></sub></p>
 
@@ -37,8 +40,6 @@ Multiplatform, Capacitor और .NET MAUI।
 
 सार्वजनिक रिपो के लिए GitHub के runners मुफ़्त हैं। आप सिर्फ़ मॉडल का किराया देते हैं, अपनी
 Claude सब्सक्रिप्शन या API key से: [इन रन](../../docs/runs/) में हर फ़ोन का खर्चा लगभग $0.15 से $0.55 रहा।
-
-**वेबसाइटों के लिए:** [web-agent-testers](https://github.com/pierridotite/web-agent-testers) Claude Code से persona निभाने वाले टेस्टर को डेस्कटॉप और फ़ोन ब्राउज़र में चलाता है, और हर रास्ते को एक Playwright टेस्ट में बदल देता है।
 
 ## तेज़ शुरुआत
 

@@ -25,6 +25,9 @@
 
 </div>
 
+> [!TIP]
+> **Du testest eine Website?** [web-agent-testers](https://github.com/pierridotite/web-agent-testers) lässt Persona-Tester aus Claude Code heraus in Desktop- und Smartphone-Browsern laufen und macht aus jedem Pfad einen Playwright-Test.
+
 <p align="center"><a href="../../assets/launch-video.mp4"><img src="../../assets/launch-video.gif" alt="Launch-Video, 26 Sekunden. Zuerst echte Bildschirmaufnahmen von 20 KI-Testern, die LocalSend gleichzeitig nutzen: 10 Android-Emulatoren und 10 iOS-Simulatoren in 14 Sprachen, jedes Smartphone zeigt, wie viele Probleme es gemeldet hat, insgesamt 103. Dann die Karte der Demo-App im Dashboard: jeder Bildschirm, eine farbige Spur pro Tester, ein Bug, der zu einem Test wird, und ein Pfad, der ohne Modell abgespielt wird. Öffnet das Video mit Ton." width="100%"></a><br>
 <sub>Die Smartphones sind echte Bildschirmaufnahmen des LocalSend-Laufs; die Karte ist das Dashboard auf der <a href="../../demo-app/">Demo-App</a>. <a href="../../assets/launch-video.mp4">Video mit Ton (MP4)</a> · <a href="../../assets/localsend-20.mp4">Die 20 Smartphones, vollständige Aufnahme</a> · <a href="../../docs/runs/localsend-20.md">Der Lauf, Gerät für Gerät</a></sub></p>
 
@@ -38,8 +41,6 @@ React Native, Expo, natives Kotlin und Swift, Kotlin Multiplatform, Capacitor un
 Die Runner von GitHub sind für öffentliche Repos kostenlos. Du zahlst nur für das Modell, mit
 deinem Claude-Abonnement oder API-Key: etwa 0,15 bis 0,55 $ pro Smartphone in
 [diesen Läufen](../../docs/runs/).
-
-**Für Websites:** [web-agent-testers](https://github.com/pierridotite/web-agent-testers) lässt Persona-Tester aus Claude Code heraus in Desktop- und Smartphone-Browsern laufen und macht aus jedem Pfad einen Playwright-Test.
 
 ## Schnellstart
 

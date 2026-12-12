@@ -25,6 +25,9 @@
 
 </div>
 
+> [!TIP]
+> **Devi testare un sito web?** [web-agent-testers](https://github.com/pierridotite/web-agent-testers) fa girare da Claude Code tester che interpretano una persona nei browser desktop e del telefono, e trasforma ogni percorso in un test Playwright.
+
 <p align="center"><a href="../../assets/launch-video.mp4"><img src="../../assets/launch-video.gif" alt="Video di lancio, 26 secondi. Prima, registrazioni schermo reali di 20 tester IA che usano LocalSend allo stesso tempo: 10 emulatori Android e 10 Simulatori iOS in 14 lingue, ogni telefono mostra quanti problemi ha segnalato, 103 in totale. Poi la mappa dell'app demo nel dashboard: ogni schermata, una corsia colorata per tester, un bug trasformato in un test, e un percorso riprodotto senza modello. Apre il video con audio." width="100%"></a><br>
 <sub>I telefoni sono registrazioni schermo reali della run di LocalSend; la mappa è il dashboard sulla <a href="../../demo-app/">app demo</a>. <a href="../../assets/launch-video.mp4">Video con audio (MP4)</a> · <a href="../../assets/localsend-20.mp4">I 20 telefoni, registrazione completa</a> · <a href="../../docs/runs/localsend-20.md">La run, dispositivo per dispositivo</a></sub></p>
 
@@ -38,8 +41,6 @@ Multiplatform, Capacitor e .NET MAUI.
 I runner di GitHub sono gratuiti per i repo pubblici. Paghi solo il modello, con il tuo
 abbonamento Claude o la tua API key: circa 0,15-0,55 $ per telefono in
 [queste run](../../docs/runs/).
-
-**Per i siti web:** [web-agent-testers](https://github.com/pierridotite/web-agent-testers) fa girare da Claude Code tester che interpretano una persona nei browser desktop e del telefono, e trasforma ogni percorso in un test Playwright.
 
 ## Avvio rapido
 

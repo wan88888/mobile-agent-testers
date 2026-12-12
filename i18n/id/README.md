@@ -25,6 +25,9 @@
 
 </div>
 
+> [!TIP]
+> **Menguji situs web?** [web-agent-testers](https://github.com/pierridotite/web-agent-testers) menjalankan penguji yang memainkan persona di browser desktop dan ponsel dari Claude Code, lalu mengubah setiap jalur menjadi tes Playwright.
+
 <p align="center"><a href="../../assets/launch-video.mp4"><img src="../../assets/launch-video.gif" alt="Video peluncuran, 26 detik. Pertama, rekaman layar asli dari 20 penguji AI yang memakai LocalSend secara bersamaan: 10 emulator Android dan 10 simulator iOS dalam 14 bahasa, setiap ponsel menampilkan jumlah masalah yang dilaporkannya, total 103. Lalu peta aplikasi demo di dashboard: setiap layar, satu jalur berwarna per penguji, sebuah bug yang diubah menjadi tes, dan sebuah jalur yang diputar ulang tanpa model. Membuka video dengan suara." width="100%"></a><br>
 <sub>Ponsel-ponsel ini adalah rekaman layar asli dari sesi LocalSend; petanya adalah dashboard pada <a href="../../demo-app/">aplikasi demo</a>. <a href="../../assets/launch-video.mp4">Video dengan suara (MP4)</a> · <a href="../../assets/localsend-20.mp4">Ke-20 ponsel, rekaman lengkap</a> · <a href="../../docs/runs/localsend-20.md">Sesinya, per perangkat</a></sub></p>
 
@@ -39,8 +42,6 @@ dan .NET MAUI.
 Runner GitHub gratis untuk repo publik. Anda hanya membayar untuk model, dengan
 langganan Claude atau API key Anda: sekitar $0.15 hingga $0.55 per ponsel pada
 [sesi-sesi ini](../../docs/runs/).
-
-**Untuk situs web:** [web-agent-testers](https://github.com/pierridotite/web-agent-testers) menjalankan penguji yang memainkan persona di browser desktop dan ponsel dari Claude Code, lalu mengubah setiap jalur menjadi tes Playwright.
 
 ## Mulai cepat
 
