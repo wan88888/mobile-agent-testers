@@ -2,7 +2,7 @@
 #   powershell -ExecutionPolicy Bypass -File .\setup.ps1
 # 1. creates the key pair that encrypts results (private half stays on this PC)
 # 2. sets the ARTIFACT_PASSPHRASE secret
-# 3. asks for your Claude token (subscription) or API key and stores it as a secret
+# 3. asks for a Claude token or a model provider key and stores it as a secret
 # 4. commits and pushes the public key
 $ErrorActionPreference = "Continue"
 if (-not (Get-Command gh -ErrorAction SilentlyContinue)) { Write-Host "Install the GitHub CLI: winget install --id GitHub.cli"; exit 1 }
@@ -39,25 +39,39 @@ if ($secrets -notcontains "ARTIFACT_PASSPHRASE") {
   Remove-Variable passphrase
   Write-Host "Secret ARTIFACT_PASSPHRASE set"
 }
+$demoArgs = ""
 if (($secrets -notcontains "CLAUDE_CODE_OAUTH_TOKEN") -and ($secrets -notcontains "ANTHROPIC_API_KEY")) {
-  Write-Host ""
-  Write-Host "Claude access. Either:"
-  Write-Host "  1) a Claude Pro/Max subscription: run 'claude setup-token' in another terminal and paste the token"
-  Write-Host "  2) an Anthropic API key (pay per token)"
-  do { $choice = Read-Host "Choose 1 or 2" } while (($choice -ne "1") -and ($choice -ne "2"))
-  $name = if ($choice -eq "2") { "ANTHROPIC_API_KEY" } else { "CLAUDE_CODE_OAUTH_TOKEN" }
-  $prefix = if ($choice -eq "2") { "sk-ant-api" } else { "sk-ant-oat" }
-  do {
-    $secure = Read-Host "Paste it (hidden)" -AsSecureString
-    $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
-    try { $plain = ([Runtime.InteropServices.Marshal]::PtrToStringAuto($bstr)).Trim() }
-    finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr) }
-    if (-not $plain) { Write-Host "Nothing pasted, try again." }
-  } while (-not $plain)
-  if (-not $plain.StartsWith($prefix)) { Write-Host "Warning: it does not start with $prefix." }
-  $plain | gh secret set $name
-  Remove-Variable plain
-  Write-Host "Secret $name set"
+  $providers = @("openai", "deepseek", "gemini", "kimi", "kimi-cn", "agnes")
+  $choice = $providers | Where-Object { $secrets -contains (($_ -replace "-", "_").ToUpperInvariant() + "_API_KEY") } | Select-Object -First 1
+  if (-not $choice) {
+    Write-Host "Model access"
+    Write-Host "  1) a Claude Pro/Max subscription: run 'claude setup-token' in another terminal and paste the token"
+    Write-Host "  2) an Anthropic API key (pay per token)"
+    Write-Host "  Or type a provider name: openai (ChatGPT API), deepseek, gemini, kimi, kimi-cn or agnes"
+    do { $choice = (Read-Host "Choose 1, 2 or a provider").Trim().ToLowerInvariant() }
+    while (($providers + @("1", "2", "chatgpt")) -notcontains $choice)
+    if ($choice -eq "chatgpt") { $choice = "openai" }
+  }
+  $prefix = ""
+  if ($choice -eq "1") { $name = "CLAUDE_CODE_OAUTH_TOKEN"; $prefix = "sk-ant-oat" }
+  elseif ($choice -eq "2") { $name = "ANTHROPIC_API_KEY"; $prefix = "sk-ant-api" }
+  else {
+    $name = ($choice -replace "-", "_").ToUpperInvariant() + "_API_KEY"
+    $demoArgs = " -f llm_base_url=$choice"
+  }
+  if ($secrets -notcontains $name) {
+    do {
+      $secure = Read-Host "Paste it (hidden)" -AsSecureString
+      $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
+      try { $plain = ([Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr)).Trim() }
+      finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr) }
+      if (-not $plain) { Write-Host "Nothing pasted, try again." }
+    } while (-not $plain)
+    if (-not $plain.StartsWith($prefix)) { Write-Host "Warning: it does not start with $prefix." }
+    $plain | gh secret set $name
+    Remove-Variable plain
+    Write-Host "Secret $name set"
+  }
 }
 
 git add results_public.pem
@@ -65,6 +79,6 @@ git diff --cached --quiet
 if ($LASTEXITCODE -ne 0) { git commit -qm "Add results public key"; git push -q; Write-Host "Public key committed and pushed" }
 Write-Host ""
 Write-Host "Done. Run the demo (2 Android + 2 iOS testers on the demo app, about 20 min):"
-Write-Host "  gh workflow run agent-testers.yml"
+Write-Host "  gh workflow run agent-testers.yml$demoArgs"
 Write-Host "Follow it:"
 Write-Host "  gh run watch"

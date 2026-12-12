@@ -5,7 +5,9 @@
 set -euo pipefail
 export PYTHONUTF8=1   # Python on Windows writes cp1252 otherwise: titles in Arabic or Turkish would stop it
 RUN=$1
-REPO=$(gh repo view --json nameWithOwner -q .nameWithOwner)
+# gh repo view may resolve a fork to its upstream even with GH_REPO set.
+REPO=${GH_REPO:-$(gh repo view --json nameWithOwner -q .nameWithOwner)}
+export GH_REPO="$REPO"
 PRIV=${2:-$HOME/.mobile-agent-testers/${REPO//\//_}.pem}; OUT=${3:-runs/$1}
 # a clean start: what an earlier try left there makes gh refuse to extract ("file exists")
 rm -rf "$OUT/enc"; mkdir -p "$OUT/enc"

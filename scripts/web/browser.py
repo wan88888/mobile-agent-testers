@@ -20,6 +20,7 @@ import contextlib
 import hmac
 import json
 import os
+from pathlib import Path
 import re
 import secrets
 import sys
@@ -102,6 +103,12 @@ class Browser:
             self.context.route_web_socket(blocked, lambda ws: ws.close())
         self._watch(self.context.new_page(), opened=False)
         self.context.on("page", self._watch)  # after the first page: only tabs the site opens
+        self.receipt = None
+        if env.get("WEB_SMOKE") == "1" and env["WEB_URL"] == "about:blank":
+            self.receipt = str(10000 + secrets.randbelow(90000))
+            html = Path(__file__).with_name("smoke.html").read_text(encoding="utf-8")
+            self.page.set_content(html.replace("RECEIPT_DIGITS", self.receipt))
+            return
         try:
             self.page.goto(env["WEB_URL"], wait_until="domcontentloaded", timeout=60000)
         except Exception as e:  # the tester sees it on the first screenshot and reports it
@@ -202,6 +209,11 @@ class Browser:
     # One method per command; each returns its JSON answer, or None for {"ok": true} once the page settled.
     def cmd_ping(self, a):
         return {"ok": True, "engine": self.engine}
+
+    def cmd_verify_receipt(self, a):
+        if not self.receipt or a != [self.receipt] or not self.page.is_visible("canvas"):
+            return {"error": "Receipt verification failed"}
+        return {"ok": True}
 
     def cmd_screen(self, a):
         if not a or not a[0].endswith(".png"):

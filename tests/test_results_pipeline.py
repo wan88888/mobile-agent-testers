@@ -15,6 +15,7 @@ FAKE_GH = """#!/usr/bin/env bash
 # Stands in for the GitHub CLI: the run's artifacts are already in $FAKE_ARTIFACTS
 case "$1 $2" in
   "repo view") echo "someone/app" ;;
+  "api repos/fork/testers/actions/runs/123/artifacts") ls "$FAKE_ARTIFACTS" ;;
   "api repos/someone/app/actions/runs/123/artifacts") ls "$FAKE_ARTIFACTS" ;;
   "run download") mkdir -p "$7" && cp -R "$FAKE_ARTIFACTS/$5"/. "$7"/ ;;   # run download <run> -n <artifact> -D <dir>
   *) echo "unexpected gh call: $*" >&2; exit 1 ;;
@@ -65,7 +66,7 @@ class ResultsPipeline(unittest.TestCase):
         bin_dir.mkdir()
         (bin_dir / "gh").write_text(FAKE_GH)
         (bin_dir / "gh").chmod(0o755)
-        env = dict(os.environ, PATH=f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        env = dict(os.environ, GH_REPO="fork/testers", PATH=f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
                    FAKE_ARTIFACTS=str(self.tmp / "artifacts"), SUMMARY_GROUPING="0")
         out = self.tmp / "run"
         res = subprocess.run(["bash", str(ROOT / "scripts/collect.sh"), "123", str(self.key), str(out)],

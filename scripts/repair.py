@@ -4,7 +4,7 @@ Used by scripts/replay_set.py with --repair N. For one trace whose replay did no
 recorded, at most N times:
 1. replay it once from a fresh state, so that the phone shows the screen where it stops;
 2. take a screenshot and the list of elements of that screen (scripts/android/screen.py);
-3. ask the agent (Claude Code, the model in $MODEL) for one action for one step, with the prompt of
+3. ask the selected model for one action for one step, with the prompt of
    briefs/repair.md: it sees the steps of the trace without their checks, the type and step of the
    stop, and the screen. It never sees the checks;
 4. give the proposal to `ecr repair`, which replays the trace with it and accepts it only if the
@@ -117,6 +117,8 @@ def ask_agent(prompt, env, run, folder, screenshot=None):
     allowed = read_rule(screenshot if screenshot is not None else folder / "screen.png")
     args = ["claude", "-p", prompt, "--model", env.get("MODEL") or "sonnet", "--max-turns", "6",
             "--output-format", "json", "--tools", "Read", "--allowedTools", allowed]
+    if env.get("LLM_CHAT") == "1":
+        args = ["python3", "scripts/chat_agent.py", "repair", str(screenshot or folder / "screen.png"), prompt]
     code, printed = run(args, str(ROOT), env, 600)
     (folder / "agent-output.json").write_text(printed, encoding="utf-8")
     try:

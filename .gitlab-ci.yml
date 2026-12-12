@@ -52,7 +52,8 @@ shell-scripts:
 # the emulator's lifecycle is the runner's here too.
 #
 # Project variables to set (Settings > CI/CD > Variables, masked): the model key
-# (LLM_API_KEY for llm_base_url, or CLAUDE_CODE_OAUTH_TOKEN for Claude) and
+# (e.g. GEMINI_API_KEY with LLM_BASE_URL=gemini, see docs/cheaper-models.md,
+# or CLAUDE_CODE_OAUTH_TOKEN for Claude) and
 # ARTIFACT_PASSPHRASE, then commit results_public.pem (./setup.sh creates it).
 #
 # Run it from CI/CD > Pipelines (Run pipeline) or the play button; set PERSONA to

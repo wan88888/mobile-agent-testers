@@ -1,4 +1,4 @@
-"""Says how an agent's `claude -p` run ended, without printing anything it wrote.
+"""Says how an agent run ended, without printing anything it wrote.
 
 The workflow's logs are public, so this reads results/agent-output.json and
 results/agent-errors.txt (both encrypted later with the rest of the results)
@@ -14,9 +14,11 @@ import json, os, re, sys
 # (status, regex on the agent's final message and its stderr), first match wins
 PATTERNS = [
     ("usage_limit", r"hit your (?:[\w-]+ )?limit|usage limit|limit reached|weekly limit"),
-    ("auth", r"invalid api key|authentication_error|oauth token|please run /login|api error: 401|"
+    ("auth", r"invalid api key|authentication_error|oauth token|please run /login|api error: 40[13]|"
              r"invalid bearer token|not logged in"),
-    ("credit", r"credit balance is too low|insufficient[_ ](?:credit|balance|quota)|billing"),
+    ("smoke", r"smoke request limit|browser smoke action"),
+    ("model", r"api error: (?:400|404|422)\b"),
+    ("credit", r"api error: 402|credit balance is too low|insufficient[_ ](?:credit|balance|quota)|billing"),
     ("rate_limit", r"rate_limit_error|api error: 429|too many requests"),
     ("overloaded", r"overloaded_error|api error: 529|overloaded"),
 ]
@@ -26,6 +28,10 @@ PROBLEMS = {
                     "(android_personas, ios_personas)."),
     "auth": ("error", "could not sign in to the model API",
              "The token or key was refused. Set it again with: gh secret set {secret}"),
+    "smoke": ("error", "could not finish the browser check",
+              "Review the decrypted screenshots and check that the model can read images and follow JSON instructions."),
+    "model": ("error", "could not use the selected model",
+              "Check the provider URL, model ID and support for inline PNG screenshots. See docs/cheaper-models.md."),
     "credit": ("error", "found no API credit",
                "The API account has no credit left. Add some, or use a Claude subscription token: "
                "gh secret set CLAUDE_CODE_OAUTH_TOKEN (token from claude setup-token)."),
@@ -34,7 +40,7 @@ PROBLEMS = {
     "overloaded": ("warning", "stopped because the model API was overloaded",
                    "The API answered 529 for too long. Run it again later."),
     "no_output": ("error", "produced no output",
-                  "Claude Code wrote no result: see results/agent-errors.txt in the decrypted results."),
+                  "The agent wrote no result: see results/agent-errors.txt in the decrypted results."),
     "error": ("warning", "stopped on an error",
               "See results/agent-output.json in the decrypted results."),
 }
@@ -63,6 +69,10 @@ def classify(output_path, errors_path):
             if isinstance(data.get(key), (int, float)) and not isinstance(data.get(key), bool):
                 details[key] = data[key]
         if data.get("subtype") == "success" and not data.get("is_error"):
+            if data.get("smoke") in ("receipt_verified", "site_checked"):
+                details["smoke"] = data["smoke"]
+                if type(data.get("requests")) is int:
+                    details["requests"] = data["requests"]
             return "finished", details
         if data.get("subtype") == "error_max_turns":
             return "max_turns", details
@@ -79,6 +89,10 @@ def describe(status, details):
     parts = []
     if "num_turns" in details:
         parts.append(f"{details['num_turns']} turns")
+    if "requests" in details:
+        parts.append(f"{details['requests']} API requests")
+    if details.get("smoke") == "receipt_verified":
+        parts.append("three taps and image-only receipt verified")
     if "total_cost_usd" in details:
         parts.append(f"${details['total_cost_usd']:.2f}")
     label = {"finished": "finished", "max_turns": "used all its turns"}.get(status) or PROBLEMS[status][1]
@@ -87,7 +101,11 @@ def describe(status, details):
 
 def secret_name():
     if os.environ.get("LLM_BASE_URL"):
-        return "LLM_API_KEY"
+        from llm_provider import configured
+        try:
+            return configured(os.environ).secret
+        except ValueError:
+            return "LLM_API_KEY"
     if os.environ.get("ANTHROPIC_API_KEY"):
         return "ANTHROPIC_API_KEY"
     return "CLAUDE_CODE_OAUTH_TOKEN (token from claude setup-token)"

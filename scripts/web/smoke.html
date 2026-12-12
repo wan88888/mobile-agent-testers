@@ -1,0 +1,46 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Browser check</title>
+<style>
+  body { margin: 72px 24px; background: #f0f4fa; color: #142743; font: 18px system-ui; }
+  main { padding: 24px; background: white; border-radius: 16px; }
+  h1 { font-size: 27px; margin: 24px 0 12px; }
+  small { color: #335783; font-weight: 600; }
+  button { font: inherit; border: 0; border-radius: 10px; background: #124eb4; color: white;
+           width: 100%; padding: 18px; margin-top: 20px; }
+  canvas { width: 100%; }
+</style>
+<main>
+  <small>WEB TEST</small>
+  <h1>Start a practice order</h1>
+  <p>No account or payment required.</p>
+  <button>Start</button>
+  <canvas width="300" height="92" hidden></canvas>
+</main>
+<script>
+  const button = document.querySelector("button");
+  const next = [
+    ["Review your order", "1 × Sample notebook", "Confirm"],
+    ["Order confirmed", "Your receipt is ready.", "Show receipt"],
+    ["Receipt", "Read the five digits below."]
+  ];
+  let step = 0;
+  button.onclick = () => {
+    const [heading, description, label] = next[step++];
+    document.querySelector("h1").textContent = heading;
+    document.querySelector("p").textContent = description;
+    if (label) {
+      button.textContent = label;
+    } else {
+      button.remove();
+      // Keep the random receipt out of the page title, URL and element list.
+      const canvas = document.querySelector("canvas");
+      canvas.hidden = false;
+      const pen = canvas.getContext("2d");
+      pen.font = "bold 68px monospace";
+      pen.textAlign = "center";
+      pen.fillText("RECEIPT_DIGITS", 150, 70);
+    }
+  };
+</script>

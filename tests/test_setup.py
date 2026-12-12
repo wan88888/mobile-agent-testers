@@ -68,6 +68,18 @@ class Setup(unittest.TestCase):
         self.assertIn("Key checked with Anthropic", proc.stdout)
         self.assertNotIn("sk-ant", (secrets / "curl-args").read_text())
 
+    def test_provider_secrets_and_demo_selection(self):
+        for choice in ("chatgpt", "deepseek", "gemini", "kimi", "kimi-cn", "agnes"):
+            with self.subTest(choice=choice):
+                proc, secrets = self.run_setup(choice + "\nprivate-key\n")
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                provider = "openai" if choice == "chatgpt" else choice
+                name = provider.upper().replace("-", "_") + "_API_KEY"
+                self.assertEqual((secrets / name).read_text(), "private-key")
+                self.assertNotIn("private-key", proc.stdout + proc.stderr)
+                self.assertFalse((secrets / "curl-args").exists())
+                self.assertIn("-f llm_base_url=" + provider, proc.stdout)
+
     def test_warns_about_an_unexpected_prefix_and_a_private_repo(self):
         proc, secrets = self.run_setup("1\nsomething-else\n", visibility="PRIVATE")
         self.assertEqual(proc.returncode, 0, proc.stderr)

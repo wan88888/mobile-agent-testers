@@ -1,5 +1,5 @@
 # One click: build the app for Android and iOS, then give one emulator or
-# simulator to each persona, each driven by a headless Claude Code agent.
+# simulator to each persona, each driven by a headless agent.
 # Everything readable (build logs, screenshots, reports) is encrypted with
 # results_public.pem before upload, because logs of a public repo are public.
 # Decrypt on your machine with: bash scripts/collect.sh <run id>
@@ -15,10 +15,10 @@ on:
         description: iOS personas from personas.json (comma-separated, all = every iOS persona, none = skip iOS)
         default: "clara,jonas"
       web_personas:
-        description: Web personas from personas.json, a phone's browser on web_url (comma-separated, all = every web persona, none = skip the web)
+        description: "Web personas (IDs, all, none), or smoke for one Chromium test with a Chat Completions model. Smoke skips both mobile builds."
         default: "none"
       web_url:
-        description: "Address of the site or web app for the web personas (https://...)"
+        description: "Site URL (https://...). Leave empty with web_personas=smoke for the built-in three-tap vision test."
         default: ""
       app_dir:
         description: App folder (where package.json is)
@@ -57,10 +57,10 @@ on:
         description: "Bug to reproduce instead of exploring: an issue (owner/repo#123 or its URL) or the steps as text. Agents follow it: read it first"
         default: ""
       model:
-        description: "Model: sonnet, opus, haiku (cheapest) or a full Claude id. With llm_base_url, the provider's model name"
+        description: "Claude model or provider model ID. Leave sonnet for a named provider’s default vision model."
         default: sonnet
       llm_base_url:
-        description: "Optional: any Anthropic-compatible API instead of Claude (OpenRouter, DeepSeek, Kimi, GLM...), key in the LLM_API_KEY secret. Quality depends on how well the model reads screenshots and reasons: docs/cheaper-models.md"
+        description: "Provider name (openai/chatgpt, deepseek, gemini, kimi, kimi-cn, agnes), openai+https://host/v1 or Anthropic-compatible URL. Empty uses Claude. See docs/cheaper-models.md for secrets."
         default: ""
       block_hosts:
         description: Hosts the app must not reach during tests (analytics, ads), space-separated
@@ -101,6 +101,10 @@ jobs:
       android: ${{ steps.m.outputs.android }}
       ios: ${{ steps.m.outputs.ios }}
       web: ${{ steps.m.outputs.web }}
+      android_agent: ${{ steps.m.outputs.android_agent }}
+      smoke: ${{ steps.m.outputs.smoke }}
+      protocol: ${{ steps.provider.outputs.protocol }}
+      llm_secret: ${{ steps.provider.outputs.llm_secret }}
     steps:
       - uses: actions/checkout@v4
       - name: Check setup
@@ -119,11 +123,27 @@ jobs:
           I: ${{ inputs.ios_personas }}
           W: ${{ inputs.web_personas }}
           U: ${{ inputs.web_url }}
-        run: |
-          { PERSONAS="$A" PLATFORM=android python3 scripts/matrix.py
-            PERSONAS="$I" PLATFORM=ios python3 scripts/matrix.py
-            PERSONAS="$W" PLATFORM=web python3 scripts/matrix.py; } >> "$GITHUB_OUTPUT"
-          case "$(printf '%s' "$W" | tr -d ' ,')" in ""|none) ;; *) case "$U" in https://*|http://*) ;; *) echo "::error::web_personas needs web_url (https://...)"; exit 1 ;; esac ;; esac
+          MAP: ${{ inputs.map }}
+          REPLAY_TRACES: ${{ inputs.replay_traces }}
+          REPAIR: ${{ inputs.repair }}
+          HAS_PASSPHRASE: ${{ secrets.ARTIFACT_PASSPHRASE != '' }}
+        run: bash scripts/plan.sh >> "$GITHUB_OUTPUT"
+      - id: provider
+        if: steps.m.outputs.needs_model == '1'
+        env:
+          LLM_BASE_URL: ${{ inputs.llm_base_url }}
+          MODEL: ${{ inputs.model }}
+        run: python3 scripts/llm_provider.py --plan >> "$GITHUB_OUTPUT"
+      - name: Check selected credentials before builds
+        if: steps.m.outputs.needs_model == '1'
+        env:
+          WEB_SMOKE: ${{ steps.m.outputs.smoke }}
+          LLM_BASE_URL: ${{ inputs.llm_base_url }}
+          MODEL: ${{ inputs.model }}
+          LLM_API_KEY: ${{ steps.provider.outputs.llm_secret != '' && secrets[steps.provider.outputs.llm_secret] || '' }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ steps.provider.outputs.protocol == 'claude' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
+          ANTHROPIC_API_KEY: ${{ steps.provider.outputs.protocol == 'claude' && secrets.ANTHROPIC_API_KEY || '' }}
+        run: python3 scripts/llm_provider.py --check
 
   build-android:
     needs: plan
@@ -260,7 +280,9 @@ jobs:
       - name: Decrypt APK
         env: { ARTIFACT_PASSPHRASE: "${{ secrets.ARTIFACT_PASSPHRASE }}" }
         run: openssl enc -d -aes-256-cbc -pbkdf2 -in app.apk.enc -out app.apk -pass env:ARTIFACT_PASSPHRASE
-      - run: pip install -q pillow && npm install -g --silent @anthropic-ai/claude-code
+      - run: pip install -q pillow
+      - if: needs.plan.outputs.android_agent == '1' && needs.plan.outputs.protocol != 'chat'
+        run: npm install -g --silent @anthropic-ai/claude-code
 
       # The emulator resolves DNS through the host (-dns-server 127.0.0.1):
       # dnsmasq answers 0.0.0.0 for blocked hosts, iptables drops their real IPs.
@@ -325,8 +347,8 @@ jobs:
       - name: Emulator + agent
         uses: reactivecircus/android-emulator-runner@v2
         env:
-          CLAUDE_CODE_OAUTH_TOKEN: ${{ (inputs.replay_traces == '' || inputs.repair != '') && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
-          ANTHROPIC_API_KEY: ${{ (inputs.replay_traces == '' || inputs.repair != '') && secrets.ANTHROPIC_API_KEY || '' }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ needs.plan.outputs.android_agent == '1' && needs.plan.outputs.protocol == 'claude' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
+          ANTHROPIC_API_KEY: ${{ needs.plan.outputs.android_agent == '1' && needs.plan.outputs.protocol == 'claude' && secrets.ANTHROPIC_API_KEY || '' }}
           PERSONA: ${{ matrix.persona }}
           DEVICE: ${{ matrix.device }}
           FONT_SCALE: ${{ matrix.font_scale }}
@@ -340,7 +362,7 @@ jobs:
           BRIEF: ${{ inputs.bug_report != '' && inputs.brief == 'AGENT_BRIEF.md' && 'briefs/reproduce.md' || inputs.brief }}
           MODEL: ${{ inputs.model }}
           LLM_BASE_URL: ${{ inputs.llm_base_url }}
-          LLM_API_KEY: ${{ (inputs.replay_traces == '' || inputs.repair != '') && secrets.LLM_API_KEY || '' }}
+          LLM_API_KEY: ${{ needs.plan.outputs.android_agent == '1' && needs.plan.outputs.llm_secret != '' && secrets[needs.plan.outputs.llm_secret] || '' }}
           BLOCK_HOSTS: ${{ inputs.block_hosts }}
           RECORD_VIDEO: ${{ inputs.record_video }}
           REPLAY_PATH: ${{ inputs.replay_path }}
@@ -401,11 +423,12 @@ jobs:
           mkdir -p app && tar xzf app-ios.tgz -C app
       - name: Latest Xcode
         run: sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
-      - name: Tools (AXe, Pillow, Claude Code)
+      - name: Tools (AXe, Pillow)
         run: |
           brew install -q cameroncooke/axe/axe
           python3 -m pip install -q --break-system-packages pillow
-          npm install -g --silent @anthropic-ai/claude-code
+      - if: needs.plan.outputs.protocol != 'chat'
+        run: npm install -g --silent @anthropic-ai/claude-code
 
       # The simulator uses the Mac's network: /etc/hosts + pf block the hosts.
       - name: Block analytics and ad hosts
@@ -454,8 +477,8 @@ jobs:
 
       - name: Agent
         env:
-          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ needs.plan.outputs.protocol == 'claude' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
+          ANTHROPIC_API_KEY: ${{ needs.plan.outputs.protocol == 'claude' && secrets.ANTHROPIC_API_KEY || '' }}
           PERSONA: ${{ matrix.persona }}
           TEXT_SIZE: ${{ matrix.text_size }}
           THEME: ${{ matrix.theme }}
@@ -468,7 +491,7 @@ jobs:
           BRIEF: ${{ inputs.bug_report != '' && inputs.brief == 'AGENT_BRIEF.md' && 'briefs/reproduce.md' || inputs.brief }}
           MODEL: ${{ inputs.model }}
           LLM_BASE_URL: ${{ inputs.llm_base_url }}
-          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          LLM_API_KEY: ${{ needs.plan.outputs.llm_secret != '' && secrets[needs.plan.outputs.llm_secret] || '' }}
           BLOCK_HOSTS: ${{ inputs.block_hosts }}
           RECORD_VIDEO: ${{ inputs.record_video }}
         run: bash scripts/ios/run_agent.sh
@@ -492,7 +515,7 @@ jobs:
     # ubuntu-latest now resolves to, so `playwright install --with-deps` fails
     # before the browser even starts (#46). Pin to 24.04 until Playwright adds support.
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: ${{ needs.plan.outputs.smoke == '1' && 15 || 120 }}
     strategy:
       fail-fast: false
       max-parallel: 10   # model usage: see "Costs and limits" in the README
@@ -501,15 +524,26 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }   # no token in .git/config: the agent reads text the app wrote
-      - name: Tools (Playwright with WebKit and Chromium, Claude Code)
+      - name: Install the browser used by this persona
+        env:
+          WEB_DEVICE: ${{ matrix.emulate }}
         run: |
           python3 -m pip install -q playwright==1.58.0 pillow
-          python3 -m playwright install --with-deps webkit chromium > /dev/null
-          npm install -g --silent @anthropic-ai/claude-code
+          ENGINE=$(python3 - <<'PY'
+          import os
+          from playwright.sync_api import sync_playwright
+          with sync_playwright() as pw:
+              print(pw.devices[os.environ["WEB_DEVICE"]]["default_browser_type"])
+          PY
+          )
+          python3 -m playwright install --with-deps "$ENGINE" > /dev/null
+      - if: needs.plan.outputs.protocol != 'chat'
+        run: npm install -g --silent @anthropic-ai/claude-code
 
       # The browser also blocks these hosts itself (scripts/web/browser.py), but its routes miss the
       # target of a redirect: /etc/hosts and the firewall close that gap, like on the other runners.
       - name: Block analytics and ad hosts
+        if: needs.plan.outputs.smoke != '1' || inputs.web_url != ''
         env: { HOSTS: "${{ inputs.block_hosts }}" }
         run: |
           for h in $HOSTS; do
@@ -518,7 +552,7 @@ jobs:
           done
 
       - name: Bug report to reproduce
-        if: inputs.bug_report != ''
+        if: needs.plan.outputs.smoke != '1' && inputs.bug_report != ''
         env:
           BUG_REPORT: ${{ inputs.bug_report }}
           GH_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN || github.token }}
@@ -528,8 +562,8 @@ jobs:
       # the tester is told where a link to one of them would have gone.
       - name: Browser + agent
         env:
-          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ needs.plan.outputs.protocol == 'claude' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
+          ANTHROPIC_API_KEY: ${{ needs.plan.outputs.protocol == 'claude' && secrets.ANTHROPIC_API_KEY || '' }}
           PERSONA: ${{ matrix.persona }}
           DEVICE: ${{ matrix.device }}
           WEB_DEVICE: ${{ matrix.emulate }}
@@ -540,10 +574,11 @@ jobs:
           LOCALE: ${{ matrix.locale }}
           GEO: ${{ matrix.geo }}
           WEB_URL: ${{ inputs.web_url }}
+          WEB_SMOKE: ${{ needs.plan.outputs.smoke }}
           BRIEF: ${{ inputs.bug_report != '' && inputs.brief == 'AGENT_BRIEF.md' && 'briefs/reproduce.md' || inputs.brief }}
           MODEL: ${{ inputs.model }}
           LLM_BASE_URL: ${{ inputs.llm_base_url }}
-          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          LLM_API_KEY: ${{ needs.plan.outputs.llm_secret != '' && secrets[needs.plan.outputs.llm_secret] || '' }}
           BLOCK_HOSTS: ${{ inputs.block_hosts }}
           RECORD_VIDEO: ${{ inputs.record_video }}
         run: bash scripts/web/run_agent.sh

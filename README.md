@@ -29,7 +29,7 @@
 <p align="center"><a href="assets/launch-video.mp4"><img src="assets/launch-video.gif" alt="Launch video, 26 seconds. First, real screen recordings of 20 AI testers using LocalSend at the same time: 10 Android emulators and 10 iOS Simulators in 14 languages, each phone showing how many issues it reported, 103 in all. Then the dashboard's map of the demo app: every screen, one colored lane per tester, a bug turned into a test, and a path replayed with no model. Opens the video with sound." width="100%"></a><br>
 <sub>The phones are real screen recordings of the LocalSend run; the map is the dashboard on the <a href="demo-app/">demo app</a>. <a href="assets/launch-video.mp4">Video with sound (MP4)</a> · <a href="assets/localsend-20.mp4">The 20 phones, full recording</a> · <a href="docs/runs/localsend-20.md">The run, device by device</a></sub></p>
 
-No test scripts to write. Each tester is a Claude Code agent with its own iOS
+No test scripts to write. Each tester is an AI agent with its own iOS
 Simulator or Android emulator on GitHub Actions. It plays a persona (iPhone SE
 in Swedish at the largest text size, Pixel 7 at 200%, iPad in German, Arabic
 right to left...), uses your app like a new user (or runs through the feature you
@@ -43,10 +43,12 @@ Claude subscription or API key: about $0.15 to $0.55 per phone in [these runs](d
 
 ```bash
 gh repo create my-testers --public --template pierridotite/mobile-agent-testers --clone
-cd my-testers && ./setup.sh           # key pair + secrets + Claude token (Windows: .\setup.ps1)
+cd my-testers && ./setup.sh           # key pair + secrets + model access (Windows: .\setup.ps1)
 gh workflow run agent-testers.yml     # demo: 2 Android + 2 iOS testers, ~20 min
 bash scripts/collect.sh <run id>      # decrypts reports, writes runs/<id>/SUMMARY.md
 ```
+
+The command above uses Claude. For OpenAI (ChatGPT), DeepSeek, Gemini, Kimi or Agnes AI, add the provider flag printed by setup to every run, for example `-f llm_base_url=gemini`. See [API keys and models](docs/cheaper-models.md#chat-completions-providers).
 
 Then on your own app:
 
@@ -84,7 +86,7 @@ Each persona explores your app like a new user and reports what gets in the way,
 
 </details>
 
-Any Anthropic-compatible model works, from Claude Haiku to OpenRouter, DeepSeek, Kimi, GLM, MiniMax or Qwen; findings are only as good as the model's reading of screenshots ([docs/cheaper-models.md](docs/cheaper-models.md)). Maestro or Appium run the tests you write; these agents look for what nobody thought to test ([how it compares](docs/compare.md)).
+You can also use a compatible Chat Completions or Anthropic Messages endpoint. Findings are only as good as the model's reading of screenshots ([docs/cheaper-models.md](docs/cheaper-models.md)). Maestro or Appium run the tests you write; these agents look for what nobody thought to test ([how it compares](docs/compare.md)).
 
 ## See every screen on one map
 

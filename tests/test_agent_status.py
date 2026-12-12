@@ -109,6 +109,12 @@ class Output(unittest.TestCase):
         self.assertIn("::error title=anna could not sign in to the model API::", out)
         self.assertIn("gh secret set LLM_API_KEY", out)
 
+    def test_chat_provider_error_hints(self):
+        for code, message in [(403, "gh secret set AGNES_API_KEY"), (402, "no API credit"), (400, "inline PNG")]:
+            out, _ = self.run_script({"is_error": True, "result": f"API error: {code}"},
+                                     env={"GITHUB_ACTIONS": "true", "LLM_BASE_URL": "agnes"})
+            self.assertIn(message, out)
+
     def test_plain_line_on_your_machine(self):
         out, _ = self.run_script({"subtype": "success", "is_error": True, "result": "Credit balance is too low"})
         self.assertEqual(out.strip(), "WARNING: anna: found no API credit")

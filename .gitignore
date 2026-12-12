@@ -2,6 +2,9 @@
 *_private.pem
 *.key
 /runs/
+/results/
+/results.enc/
+/results.tgz
 node_modules/
 demo-app/android/
 demo-app/ios/
