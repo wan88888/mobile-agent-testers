@@ -107,7 +107,7 @@ class Clients:
         args = ["lark-cli", "im", "+messages-reply", "--as", "bot", "--message-id", message,
                 "--idempotency-key", uid]
         if file:
-            args.extend(["--image" if file.suffix == ".png" else "--file", "./" + file.name])
+            args.extend(["--file", "./" + file.name])
         else:
             args.extend(["--text", text])
         if self.dry_run:

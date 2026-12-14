@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 import time
 
 from .policy import HELP, allowed, mention, parse, public_host
-from .report import bundle
+from .report import build_report
 
 ERRORS = (OSError, ValueError, TypeError, AttributeError, KeyError, RuntimeError, subprocess.SubprocessError)
 ACTIVE = ("提交中", "执行中", "取消中", "回传中")
@@ -64,6 +64,8 @@ class Service:
         action, value = parse(item[1])
         if action == "help":
             return self.reply(message, "help", HELP)
+        if action == "invalid_url":
+            return self.reply(message, "invalid_url", "网址格式有误，请使用完整的 HTTPS 网址，不含参数、片段或端口。")
         if action != "test":
             job = self.db.execute("SELECT * FROM jobs WHERE id=? AND chat=? AND sender=?",
                                   (value, chat, sender)).fetchone()
@@ -73,9 +75,12 @@ class Service:
                 self.update(job["id"], "取消中")
                 return self.reply(message, "cancel", f"#{value} 已申请取消，等待 GitHub 确认。")
             if action != "retry" or job["state"] in ACTIVE:
-                return self.reply(message, "status", f"#{value} {job['state']}")
+                run_info = f"，GitHub 运行编号 {job['run']}" if job["run"] else ""
+                return self.reply(message, "status", f"#{value} {job['state']}{run_info}")
             value = job["url"]
         if not allowed(self.cfg, chat, sender, value):
+            if not self.cfg["groups"][chat]["urls"]:
+                return self.reply(message, "deny", "本群尚未登记测试网址，请联系管理员添加。当前可发送「自测」。")
             return self.reply(message, "deny", "该网址未获本群授权，请使用已登记的完整网址。")
         if self.active():
             return self.reply(message, "busy", "已有测试正在执行，请稍后再试。")
@@ -92,7 +97,7 @@ class Service:
         with self.db:
             number = self.db.execute("""INSERT INTO jobs(message,chat,sender,url,state,created)
                                      VALUES (?,?,?,?,'提交中',?)""", (message, chat, sender, value, now)).lastrowid
-        if not self.reply(message, "ack", f"#{number} 已收到，准备执行 Web 冒烟测试，最多 3 次页面操作。"):
+        if not self.reply(message, "ack", f"#{number} 已收到，测试完成后将回复一份 HTML 报告。可发送「查询 {number}」。"):
             self.update(number, "无法回复，未提交")
             return
         try:
@@ -103,7 +108,6 @@ class Service:
             warn("提交", exc)
             self.update(number, "提交结果未知，请检查 Actions")
             return self.reply(message, "error", f"#{number} 未确认提交结果，请先核对 Actions，避免重复付费。")
-        self.reply(message, "started", f"#{number} GitHub Actions 已接收，运行编号 {run}。可发送「查询 {number}」。")
 
     def tick(self):
         job = self.active()
@@ -132,14 +136,11 @@ class Service:
             with TemporaryDirectory() as tmp:
                 root = Path(tmp)
                 self.api.collect(run, root / "run")
-                summary, files = bundle(root / "run", root / "out", number, not job["url"])
-                for idx, file in enumerate(files + [None]):
-                    if idx < job["sent"]:
-                        continue
-                    self.api.reply(message, f"part-{idx}", text=None if file else summary, file=file)
-                    with self.db:
-                        self.db.execute("UPDATE jobs SET sent=? WHERE id=?", (idx + 1, number))
-            self.update(number, "已完成")
+                file = build_report(root / "run", root / "out", number, not job["url"])
+                # A distinct idempotency key also covers upgrades mid-delivery from the multipart format.
+                self.api.reply(message, "report-html", file=file)
+                with self.db:
+                    self.db.execute("UPDATE jobs SET state='已完成', sent=1 WHERE id=?", (number,))
         except ERRORS as exc:
             warn(f"任务 #{number}", exc)
             with self.db:

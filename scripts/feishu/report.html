@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>TestHub · #$number $title · $outcome</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f3f6f9;color:#1b2b41;font:16px/1.65 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;overflow-wrap:anywhere}
+main{max-width:900px;margin:auto;padding:32px 20px}
+header,figcaption,.result{display:flex;align-items:center;justify-content:space-between;gap:16px}
+header{margin-bottom:18px;color:#52657b;font-size:14px}
+strong{font-size:20px;letter-spacing:-.6px;color:#132c48}
+strong:before{content:"";display:inline-block;width:13px;height:13px;background:#1bc5ac;border-radius:3px;margin-right:9px;transform:rotate(45deg)}
+.result,section{border-radius:16px;padding:clamp(20px,4vw,32px)}
+.result{background:#122c47;color:white}
+.result h1{font-size:clamp(23px,4vw,34px);line-height:1.3;margin:6px 0 0}
+.result small{color:#c2d4e6;font-size:14px}
+.clear h1{color:#82f4d8}.review h1{color:#ffd08b}
+.score{font-size:40px;font-weight:700;white-space:nowrap;line-height:1.1;text-align:right}
+.score small{font-weight:500}
+section{background:white;margin-top:18px;border:1px solid #dee6ef}
+h2,h3,p,figure{margin:0}
+h2{font-size:19px;margin-bottom:16px}
+h3{font-size:16px;line-height:1.5}
+p{white-space:pre-wrap;color:#44566b;margin-top:8px}
+p+h3{margin-top:18px}
+article{border-top:1px solid #e2e9f0;padding:18px 0}
+article:last-child{padding-bottom:0}
+article p{margin:5px 0;font-size:14px}
+.level{float:right;background:#f0f4f9;color:#42566c;border-radius:5px;font-size:13px;padding:2px 10px;margin-left:12px}
+.blocker,.major{background:#ffebe8;color:#a02a1c}
+.minor{background:#fff4d9;color:#875b13}
+a{color:#195dbe;display:inline-block;font-size:14px;text-underline-offset:3px}
+article a{margin-right:12px}
+.gallery{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:20px}
+figure{max-width:440px}
+figcaption{font-weight:600;margin-bottom:10px}
+img{width:100%;display:block;border-radius:10px;border:1px solid #d9e2eb}
+:target{outline:3px solid #4684e0;outline-offset:4px;scroll-margin:20px}
+footer{margin:16px 0;color:#586c81;font-size:13px}
+@media(max-width:480px){main{padding:18px 12px}.score{font-size:30px}.result{gap:8px;padding:18px 14px}}
+@media print{body{background:white}.result,.result h1,.result small{background:white;color:#172e44}.result{border:1px solid #8193a6}figure,article{break-inside:avoid}}
+</style>
+</head>
+<body>
+<main>
+<header><strong>TestHub</strong><span>测试报告 &nbsp; #$number</span></header>
+<div class="result $state">
+<div><small>$title · Chromium</small><h1>$outcome</h1></div>
+<div class="score"><small>评分</small><br>$score<small> / 10</small></div>
+</div>
+<section><h2>测试记录</h2>$body</section>
+$details
+<footer>本次仅检查了实际访问的页面，结论仅适用于本次操作。</footer>
+</main>
+</body>
+</html>

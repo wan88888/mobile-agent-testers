@@ -12,8 +12,8 @@ import sys
 import time
 
 from .clients import Clients, HOME, events, identity
-from .policy import mention, validate
-from .report import bundle
+from .policy import HELP, allowed, mention, validate
+from .report import build_report
 from .service import ERRORS, Service, warn
 
 CONFIG = HOME / "feishu.json"
@@ -42,11 +42,33 @@ def pair(repo, config):
     raise RuntimeError("未收到配对消息，请检查群成员和订阅权限")
 
 
-def serve(config):
-    import fcntl  # Mac/Linux. One process owns admission and the dispatch journal.
+def load_config(config):
     cfg = validate(json.loads(config.read_text(encoding="utf-8")))
     if cfg["app_id"] != identity()[0]:
         raise RuntimeError("飞书应用与配置不匹配")
+    return cfg
+
+
+def probe(config):
+    cfg = load_config(config)
+    print("监听就绪后，请在已配对群里 @机器人 发送「帮助」。只预演回复，不提交测试。", flush=True)
+    with closing(events(180)) as stream:
+        for event in stream:
+            item = mention(event)
+            if not item or item[0] != cfg["bot_id"] or not allowed(cfg, event["chat_id"], event["sender_id"]):
+                continue
+            if item[1] != "帮助":
+                print("已收到授权用户的 @ 消息。调试模式只处理「帮助」。", flush=True)
+                continue
+            Clients(cfg["repo"], dry_run=True).reply(event["message_id"], "help", text=HELP)
+            print(f"已收到 {event['message_type']} 消息并完成帮助回复预演。未发送消息，未触发 CI。")
+            return
+    raise RuntimeError("未收到匹配的帮助指令，请检查账号、配对群、@ 对象和事件订阅")
+
+
+def serve(config):
+    import fcntl  # Mac/Linux. One process owns admission and the dispatch journal.
+    cfg = load_config(config)
     api = Clients(cfg["repo"])
     if not api.key.is_file():
         raise RuntimeError("找不到该仓库的结果解密私钥")
@@ -80,20 +102,21 @@ def main():
     preview.add_argument("--site", action="store_true", help="验证实际网站测试结果")
     preview.add_argument("--check-cli", action="store_true", help="仅用 lark-cli --dry-run 校验回复")
     sub.add_parser("pair", help="只读监听群配对消息").add_argument("--repo", required=True)
+    sub.add_parser("probe", help="只读验证真实群消息和帮助回复预演")
     sub.add_parser("run", help="启动监听及真实回复")
     args = parser.parse_args()
     if args.action == "preview":
         args.output.mkdir(parents=True, exist_ok=False)
-        summary, files = bundle(args.run, args.output, 1, not args.site)
-        print(summary)
-        print("、".join(p.name for p in files))
+        file = build_report(args.run, args.output, 1, not args.site)
+        print(file)
         if args.check_cli:
             api = Clients("", dry_run=True)
-            for idx, file in enumerate(files + [None]):
-                api.reply("om_preview", str(idx), text=None if file else summary, file=file)
-            print(f"飞书 CLI 已校验 {len(files)+1} 条回复（dry-run，未发送）")
+            api.reply("om_preview", "report-html", file=file)
+            print("飞书 CLI 已校验 1 条 HTML 文件回复（dry-run，未发送）")
     elif args.action == "pair":
         pair(args.repo, args.config)
+    elif args.action == "probe":
+        probe(args.config)
     else:
         serve(args.config)
 

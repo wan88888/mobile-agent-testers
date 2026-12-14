@@ -46,13 +46,24 @@ def validate(cfg):
 
 def allowed(cfg, chat, sender, url=""):
     group = cfg["groups"].get(chat)
-    return bool(group and sender in group["users"] and (not url or url in group["urls"]))
+    if not group or sender not in group["users"]:
+        return False
+    if not url or url in group["urls"]:
+        return True
+    # Browsers and Feishu may add a slash to the root. Keep all other paths exact.
+    if re.fullmatch(r"https://[a-z0-9.-]+/?", url):
+        root = url.rstrip("/")
+        return root in group["urls"] or root + "/" in group["urls"]
+    return False
 
 
 def mention(event):
     """Return one explicit mention and the command, ignoring old/replayed traffic."""
-    if not isinstance(event, dict) or any(event.get(k) != v for k, v in {
-            "type": "im.message.receive_v1", "chat_type": "group", "message_type": "text",
+    # lark-cli flattens both plain text and rich-text posts into content.
+    if not isinstance(event, dict) or event.get("message_type") not in ("text", "post"):
+        return
+    if any(event.get(k) != v for k, v in {
+            "type": "im.message.receive_v1", "chat_type": "group",
             "sender_type": "user"}.items()):
         return
     mentions = event.get("mentions")
@@ -77,8 +88,14 @@ def mention(event):
 def parse(text):
     if text in ("自测", "内置自测"):
         return "test", ""
-    match = re.fullmatch(r"(?:请)?(?:帮我)?(?:测试|测)(?:一下)?(?:这个)?(?:网站|网页)?\s*[：:]?\s*(https://\S+)", text)
+    match = re.fullmatch(
+        r"(?:请)?(?:帮我)?(?:测试|测)(?:一下)?(?:这个)?(?:网站|网页)?\s*[：:]?\s*"
+        r"(https?://\S+?)(?:\s*这个(?:网站|网页))?", text)
     if match:
+        try:
+            check_url(match[1])
+        except ValueError:
+            return "invalid_url", None
         return "test", match[1]
     match = re.fullmatch(r"(查询|进度|取消|重测|重跑)\s*#?([1-9][0-9]{0,9})", text)
     if match:
