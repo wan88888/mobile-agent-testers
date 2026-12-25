@@ -2,6 +2,9 @@
 # Starts the persona's mobile browser (scripts/web/browser.py) on the site, then hands it
 # to the selected agent. The agent's output goes to results/ (encrypted later), never to the public log.
 set -uo pipefail
+if [ -n "${MAT_ENGINE:-}" ]; then
+  exec python3 scripts/ci_agent.py web
+fi
 # Resolve the provider before starting Playwright, including for local runs.
 # shellcheck disable=SC1091
 source scripts/llm_env.sh || exit 1

@@ -39,6 +39,8 @@
 **它不是什么。** 它不能替代支付、登录或数据完整性的 E2E 测试：智能体的运行不是确定性的，发现也可能有误，所以请让它不阻塞流水线。它不保证覆盖率，不测试应用的性能或安全，也不是免维护的：brief 和保存的轨迹需要随应用更新。[docs/scope.md](../../docs/scope.md)
 
 > [!TIP]
+Android、iOS 和 Web 也支持 Codex CLI、Gemini CLI 和 OpenCode。[隔离模式](../../docs/agent-cli.md) 还支持用 Goose 探索移动应用和运行本地 Web 视觉探针。
+
 > **要测试网站？**[web-agent-testers](https://github.com/pierridotite/web-agent-testers) 从 Claude Code 启动扮演角色的测试员，在桌面和手机浏览器中使用你的网站，并把每条路径变成一个 Playwright 测试。
 
 ## 快速开始

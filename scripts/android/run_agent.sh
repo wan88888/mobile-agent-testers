@@ -28,7 +28,9 @@ export APP_ID
 # named `x; id` would run `id` on the emulator, as root when `adb root` ran above.
 # scripts/device_state.py already refuses such a value; the same rule applies here.
 case "$APP_ID" in ""|*[!A-Za-z0-9._-]*) echo "::error::invalid app id from the APK or app_id: refusing to pass it to adb"; exit 1 ;; esac
-adb install -r -g app.apk || adb install -r app.apk
+if [ -z "${MAT_ENGINE:-}" ]; then
+  adb install -r -g app.apk || adb install -r app.apk
+fi
 adb shell settings put system font_scale "${FONT_SCALE:-1.0}"
 [ "${THEME:-light}" = dark ] && adb shell cmd uimode night yes
 # High contrast text and color blindness filter. Animations are already off on every emulator (disable-animations in the workflow).
@@ -61,6 +63,8 @@ if [ -n "${NETWORK:-}" ]; then
   fi
 fi
 adb emu geo fix "${GEO#*,}" "${GEO%,*}" >/dev/null 2>&1   # longitude first
+# Isolated runs install and reset only the selected app themselves.
+if [ -z "${MAT_ENGINE:-}" ]; then
 # The state the app needs before it opens, from fixtures/ (docs/fixtures.md). A file that is not valid stops here
 python3 scripts/fixtures.py state --app-id "$APP_ID" --platform android || exit 1
 adb shell monkey -p "$APP_ID" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
@@ -101,6 +105,7 @@ fi
 if [ "${MAP:-none}" != robot ] && [ -f scripts/setup_stage.sh ]; then
   ECR_REAL_ADB="$(command -v adb)" bash scripts/setup_stage.sh android || exit 1
 fi
+fi
 # 4. Optional screen recording, kept in results/ (encrypted like the rest)
 REC=""
 if [ "${RECORD_VIDEO:-false}" = true ]; then
@@ -117,6 +122,10 @@ if [ "${RECORD_VIDEO:-false}" = true ]; then
     done ) &
   REC=$!
 fi
+if [ -n "${MAT_ENGINE:-}" ]; then
+  python3 scripts/ci_agent.py android
+  CODE=$?
+else
 # 5. The agent: only the listed tools, nothing else (another model API if llm_base_url is set).
 # Its adb goes through scripts/android/shim/adb, which notes each tap and runs the real adb:
 # scripts/ecr_trace.py turns these notes into a path that replays with no model.
@@ -214,11 +223,13 @@ case "${MAP:-none}" in
     python3 scripts/goal_check.py "results/$PERSONA" --persona "$PERSONA" --app-id "$APP_ID" || true
     ;;
 esac
+fi
 if [ -n "$REC" ]; then
   touch /tmp/stop-rec; adb shell pkill -INT screenrecord; sleep 4; kill "$REC" 2>/dev/null
   mkdir -p "results/$PERSONA/video"
   for f in $(adb shell ls /data/local/tmp/ | tr -d '\r' | grep '^rec_'); do adb pull "/data/local/tmp/$f" "results/$PERSONA/video/" >/dev/null 2>&1; done
 fi
+[ -z "${MAT_ENGINE:-}" ] || exit "$CODE"
 # 6. Optional: the path just written is replayed on the same phone, with no model (docs/replay.md)
 if [ "${REPLAY_PATH:-false}" = true ]; then
   for d in "results/$PERSONA" "results/$PERSONA"/map-* "results/$PERSONA/agent"; do

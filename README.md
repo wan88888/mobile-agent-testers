@@ -34,6 +34,8 @@
 
 
 > [!TIP]
+**Agent CLIs.** Android, iOS and Web also support Codex CLI, Gemini CLI and OpenCode. [Isolated MCP runs](docs/agent-cli.md) add Goose for mobile exploration and a local Web probe.
+
 > **Testing a website?** [web-agent-testers](https://github.com/pierridotite/web-agent-testers) runs persona testers in desktop and phone browsers from Claude Code, and turns each path into a Playwright test.
 
 ## Quick start

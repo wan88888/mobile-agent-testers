@@ -89,7 +89,9 @@ class Providers(unittest.TestCase):
     def test_workflow_routes_only_selected_key(self):
         workflow = (ROOT / ".github/workflows/agent-testers.yml").read_text()
         self.assertEqual(workflow.count("secrets[needs.plan.outputs.llm_secret]"), 3)
-        self.assertEqual(workflow.count("protocol == 'claude' && secrets.ANTHROPIC_API_KEY"), 4)
+        self.assertEqual(workflow.count("protocol == 'claude' && secrets.ANTHROPIC_API_KEY"), 1)
+        self.assertEqual(workflow.count("protocol == 'claude' || needs.plan.outputs.mcp_key == "
+                                        "'ANTHROPIC_API_KEY') && secrets.ANTHROPIC_API_KEY"), 3)
         android = workflow.split("\n  android:", 1)[1].split("\n  ios:", 1)[0]
         keys = [line for line in android.splitlines() if "secrets." in line or "secrets[" in line]
         agent_keys = [line for line in keys if "API_KEY:" in line or "CLAUDE_CODE_OAUTH_TOKEN:" in line]

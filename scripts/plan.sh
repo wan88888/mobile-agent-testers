@@ -12,6 +12,8 @@ web=$(PERSONAS="$W" PLATFORM=web python3 scripts/matrix.py)
 if [ "$web" != 'web=[]' ]; then
   case "$U" in
     https://*|http://*) ;;
+    local:visual-probe)
+      [ -n "${MAT_ENGINE:-}" ] || { echo "Local web_url requires an isolated CLI" >&2; exit 1; } ;;
     "") [ "$smoke" = 1 ] || { echo "web_personas needs web_url (https://...)" >&2; exit 1; } ;;
     *) echo "Expected an http or https web_url" >&2; exit 1 ;;
   esac

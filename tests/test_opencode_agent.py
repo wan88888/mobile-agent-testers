@@ -613,6 +613,7 @@ class ModelInput(unittest.TestCase):
             self.assertLess(step.index(check), step.index(unpack))   # checked before it is unpacked
         versions = {re.search(r"OPENCODE_VERSION: (\d+\.\d+\.\d+)\n", step).group(1) for step in steps}
         self.assertEqual(len(versions), 1, "every job runs the same OpenCode")
+        self.assertIn("steps.adapter.outputs.key == 'LLM_API_KEY' && 'LLM_API_KEY'", wf)
         self.assertIn("LLM_API_KEY: ${{ needs.plan.outputs.android_agent == '1' && "
                       "needs.plan.outputs.llm_secret != '' && secrets[needs.plan.outputs.llm_secret]", wf)
 

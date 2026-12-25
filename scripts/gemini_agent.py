@@ -67,7 +67,9 @@ def policy(commands, reads, writes, root):
     """The admin-tier policy (TOML) from grants(): deny all, then allow the brief's commands and files."""
     def files(paths, folders):
         root_re = regex(json.dumps(str(root), ensure_ascii=False)[1:-1])
-        alts = [regex(json.dumps(p, ensure_ascii=False)[1:-1]) + ("/[^\"]*" if p in folders else "") for p in paths]
+        # Exclude JSON escapes so the first quote always ends the path.
+        child = r'/[^"\\]*'
+        alts = [regex(json.dumps(p, ensure_ascii=False)[1:-1]) + (child if p in folders else "") for p in paths]
         return json.dumps(f'\\x00"file_path":"({root_re}/)?({"|".join(alts)})"', ensure_ascii=False)
     rules = ['[[rule]]\ntoolName = "*"\ndecision = "deny"\npriority = 0\n']
     if commands:
@@ -84,7 +86,8 @@ def policy(commands, reads, writes, root):
     if writes:
         rules.append(f'[[rule]]\ntoolName = ["write_file", "replace"]\nargsPattern = {files(writes, set(writes))}\n'
                      'decision = "allow"\npriority = 100\n')
-    dotdot_pat = json.dumps(r'\x00"file_path":"(?:[^"\\]|\\.)*\.\.')
+    # Keep this pattern flat. Gemini CLI can discard rules with nested quantifiers.
+    dotdot_pat = json.dumps(r'\x00"file_path":"[^"]*\.\.')
     rules.append(f'[[rule]]\ntoolName = ["read_file", "write_file", "replace"]\nargsPattern = {dotdot_pat}\n'
                  'decision = "deny"\npriority = 900\n')
     return "\n".join(rules)

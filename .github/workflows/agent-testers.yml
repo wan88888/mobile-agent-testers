@@ -57,7 +57,7 @@ on:
         description: "Bug to reproduce instead of exploring: an issue (owner/repo#123 or its URL) or the steps as text. Agents follow it: read it first"
         default: ""
       model:
-        description: "Claude model, vision model ID (sonnet selects the preset default), codex[:model], gemini[:model] or opencode:<provider>/<model>."
+        description: "Claude model, vision model ID (sonnet selects the preset default), codex[:model], gemini[:model] or opencode:<provider>/<model>. For isolated runs use goose:PROVIDER/MODEL or an mcp: prefix (docs/agent-cli.md)."
         default: sonnet
       llm_base_url:
         description: "Provider (openai/chatgpt, deepseek, gemini, kimi, kimi-cn, agnes), openai+https://host/v1, Anthropic-compatible URL, or Responses URL for codex:<model>. See docs/cheaper-models.md."
@@ -98,13 +98,15 @@ jobs:
   plan:
     runs-on: ubuntu-latest
     outputs:
+      mcp_engine: ${{ steps.adapter.outputs.engine }}
+      mcp_key: ${{ steps.adapter.outputs.key }}
       android: ${{ steps.m.outputs.android }}
       ios: ${{ steps.m.outputs.ios }}
       web: ${{ steps.m.outputs.web }}
       android_agent: ${{ steps.m.outputs.android_agent }}
       smoke: ${{ steps.m.outputs.smoke }}
       protocol: ${{ steps.provider.outputs.protocol }}
-      llm_secret: ${{ steps.provider.outputs.llm_secret }}
+      llm_secret: ${{ steps.provider.outputs.llm_secret || (steps.adapter.outputs.key == 'LLM_API_KEY' && 'LLM_API_KEY') || '' }}
     steps:
       - uses: actions/checkout@v4
       - name: Check setup
@@ -126,25 +128,38 @@ jobs:
           python3 scripts/run_facts.py --check "$FAIL_ON"
           python3 scripts/fixtures.py check
           python3 scripts/fixtures.py setup-brief --brief "$SETUP_BRIEF" >/dev/null
+      - name: Select isolated MCP runs before building
+        id: adapter
+        env:
+          DISPATCH_INPUTS: ${{ toJSON(inputs) }}
+        run: python3 scripts/ci_agent.py plan >> "$GITHUB_OUTPUT"
+      - name: Check selected provider secret
+        if: steps.adapter.outputs.engine != ''
+        env:
+          KEY_NAME: ${{ steps.adapter.outputs.key }}
+          HAS_KEY: ${{ secrets[steps.adapter.outputs.key] != '' }}
+        run: |
+          test "$HAS_KEY" = true || { echo "::error::Configure the $KEY_NAME Actions secret"; exit 1; }
       - id: m
         env:
           A: ${{ inputs.android_personas }}
           I: ${{ inputs.ios_personas }}
           W: ${{ inputs.web_personas }}
           U: ${{ inputs.web_url }}
+          MAT_ENGINE: ${{ steps.adapter.outputs.engine }}
           MAP: ${{ inputs.map }}
           REPLAY_TRACES: ${{ inputs.replay_traces }}
           REPAIR: ${{ inputs.repair }}
           HAS_PASSPHRASE: ${{ secrets.ARTIFACT_PASSPHRASE != '' }}
         run: bash scripts/plan.sh >> "$GITHUB_OUTPUT"
       - id: provider
-        if: steps.m.outputs.needs_model == '1'
+        if: steps.m.outputs.needs_model == '1' && steps.adapter.outputs.engine == ''
         env:
           LLM_BASE_URL: ${{ inputs.llm_base_url }}
           MODEL: ${{ inputs.model }}
         run: python3 scripts/llm_provider.py --plan >> "$GITHUB_OUTPUT"
       - name: Check selected credentials before builds
-        if: steps.m.outputs.needs_model == '1'
+        if: steps.m.outputs.needs_model == '1' && steps.adapter.outputs.engine == ''
         env:
           WEB_SMOKE: ${{ steps.m.outputs.smoke }}
           LLM_BASE_URL: ${{ inputs.llm_base_url }}
@@ -291,9 +306,21 @@ jobs:
       - name: Decrypt APK
         env: { ARTIFACT_PASSPHRASE: "${{ secrets.ARTIFACT_PASSPHRASE }}" }
         run: openssl enc -d -aes-256-cbc -pbkdf2 -in app.apk.enc -out app.apk -pass env:ARTIFACT_PASSPHRASE
-      - run: pip install -q pillow
+      - if: needs.plan.outputs.mcp_engine == ''
+        run: pip install -q pillow
       - if: needs.plan.outputs.android_agent == '1' && (needs.plan.outputs.protocol == 'claude' || needs.plan.outputs.protocol == 'anthropic')
         run: npm install -g --silent @anthropic-ai/claude-code
+      - uses: actions/setup-python@v5
+        if: needs.plan.outputs.mcp_engine != ''
+        with: { python-version: "3.12" }
+      - uses: actions/setup-node@v4
+        if: needs.plan.outputs.mcp_engine == 'gemini' || needs.plan.outputs.mcp_engine == 'opencode'
+        with: { node-version: "24" }
+      - name: Install isolated MCP client
+        if: needs.plan.outputs.mcp_engine != ''
+        env:
+          MAT_ENGINE: ${{ needs.plan.outputs.mcp_engine }}
+        run: bash scripts/install_ci_agent.sh android
       - name: Codex CLI (model codex:<model>)
         if: startsWith(inputs.model, 'codex') && needs.plan.outputs.protocol == 'codex' && needs.plan.outputs.android_agent == '1'
         run: npm install -g --silent @openai/codex@0.174.0   # pinned: permission profiles are in beta
@@ -376,9 +403,10 @@ jobs:
       - name: Emulator + agent
         uses: reactivecircus/android-emulator-runner@v2
         env:
+          MAT_ENGINE: ${{ needs.plan.outputs.mcp_engine }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ needs.plan.outputs.android_agent == '1' && needs.plan.outputs.protocol == 'claude' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
-          ANTHROPIC_API_KEY: ${{ needs.plan.outputs.android_agent == '1' && needs.plan.outputs.protocol == 'claude' && secrets.ANTHROPIC_API_KEY || '' }}
-          OPENAI_API_KEY: ${{ startsWith(inputs.model, 'codex') && needs.plan.outputs.protocol == 'codex' && inputs.llm_base_url == '' && needs.plan.outputs.android_agent == '1' && secrets.OPENAI_API_KEY || '' }}
+          ANTHROPIC_API_KEY: ${{ needs.plan.outputs.android_agent == '1' && (needs.plan.outputs.protocol == 'claude' || needs.plan.outputs.mcp_key == 'ANTHROPIC_API_KEY') && secrets.ANTHROPIC_API_KEY || '' }}
+          OPENAI_API_KEY: ${{ needs.plan.outputs.android_agent == '1' && (startsWith(inputs.model, 'codex') && needs.plan.outputs.protocol == 'codex' && inputs.llm_base_url == '' || needs.plan.outputs.mcp_key == 'OPENAI_API_KEY') && secrets.OPENAI_API_KEY || '' }}
           PERSONA: ${{ matrix.persona }}
           DEVICE: ${{ matrix.device }}
           FONT_SCALE: ${{ matrix.font_scale }}
@@ -393,7 +421,7 @@ jobs:
           MODEL: ${{ inputs.model }}
           LLM_BASE_URL: ${{ inputs.llm_base_url }}
           LLM_API_KEY: ${{ needs.plan.outputs.android_agent == '1' && needs.plan.outputs.llm_secret != '' && secrets[needs.plan.outputs.llm_secret] || '' }}
-          GEMINI_API_KEY: ${{ startsWith(inputs.model, 'gemini') && needs.plan.outputs.protocol == 'gemini' && inputs.llm_base_url == '' && needs.plan.outputs.android_agent == '1' && secrets.GEMINI_API_KEY || '' }}
+          GEMINI_API_KEY: ${{ needs.plan.outputs.android_agent == '1' && (startsWith(inputs.model, 'gemini') && needs.plan.outputs.protocol == 'gemini' && inputs.llm_base_url == '' || needs.plan.outputs.mcp_key == 'GEMINI_API_KEY') && secrets.GEMINI_API_KEY || '' }}
           BLOCK_HOSTS: ${{ inputs.block_hosts }}
           # Repository variables, all optional (docs/ci.md): spending limit, loop limit, what turns the run red
           MAX_BUDGET_USD: ${{ vars.MAX_BUDGET_USD }}
@@ -401,7 +429,7 @@ jobs:
           FAIL_ON: ${{ vars.FAIL_ON }}
           SETUP_BRIEF: ${{ vars.SETUP_BRIEF }}
           START_AT: ${{ vars.START_AT }}
-          TEST_ACCOUNT: ${{ needs.plan.outputs.protocol != 'chat' && inputs.replay_traces == '' && secrets.TEST_ACCOUNT || '' }}
+          TEST_ACCOUNT: ${{ needs.plan.outputs.mcp_engine == '' && needs.plan.outputs.protocol != 'chat' && inputs.replay_traces == '' && secrets.TEST_ACCOUNT || '' }}
           RECORD_VIDEO: ${{ inputs.record_video }}
           REPLAY_PATH: ${{ inputs.replay_path }}
           MAP: ${{ inputs.map }}
@@ -461,12 +489,23 @@ jobs:
           mkdir -p app && tar xzf app-ios.tgz -C app
       - name: Latest Xcode
         run: sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
-      - name: Tools (AXe, Pillow)
-        run: |
-          bash scripts/ios/install_axe.sh
-          python3 -m pip install -q --break-system-packages pillow
+      - name: AXe
+        run: bash scripts/ios/install_axe.sh
+      - if: needs.plan.outputs.mcp_engine == ''
+        run: python3 -m pip install -q --break-system-packages pillow
       - if: (needs.plan.outputs.protocol == 'claude' || needs.plan.outputs.protocol == 'anthropic')
         run: npm install -g --silent @anthropic-ai/claude-code
+      - uses: actions/setup-python@v5
+        if: needs.plan.outputs.mcp_engine != ''
+        with: { python-version: "3.12" }
+      - uses: actions/setup-node@v4
+        if: needs.plan.outputs.mcp_engine == 'gemini' || needs.plan.outputs.mcp_engine == 'opencode'
+        with: { node-version: "24" }
+      - name: Install isolated MCP client
+        if: needs.plan.outputs.mcp_engine != ''
+        env:
+          MAT_ENGINE: ${{ needs.plan.outputs.mcp_engine }}
+        run: bash scripts/install_ci_agent.sh ios
       - name: Codex CLI (model codex:<model>)
         if: startsWith(inputs.model, 'codex') && needs.plan.outputs.protocol == 'codex'
         run: npm install -g --silent @openai/codex@0.174.0   # the version tested with scripts/codex_agent.py
@@ -532,10 +571,11 @@ jobs:
 
       - name: Agent
         env:
+          MAT_ENGINE: ${{ needs.plan.outputs.mcp_engine }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ needs.plan.outputs.protocol == 'claude' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
-          ANTHROPIC_API_KEY: ${{ needs.plan.outputs.protocol == 'claude' && secrets.ANTHROPIC_API_KEY || '' }}
-          OPENAI_API_KEY: ${{ startsWith(inputs.model, 'codex') && needs.plan.outputs.protocol == 'codex' && inputs.llm_base_url == '' && secrets.OPENAI_API_KEY || '' }}
-          GEMINI_API_KEY: ${{ startsWith(inputs.model, 'gemini') && needs.plan.outputs.protocol == 'gemini' && inputs.llm_base_url == '' && secrets.GEMINI_API_KEY || '' }}
+          ANTHROPIC_API_KEY: ${{ (needs.plan.outputs.protocol == 'claude' || needs.plan.outputs.mcp_key == 'ANTHROPIC_API_KEY') && secrets.ANTHROPIC_API_KEY || '' }}
+          OPENAI_API_KEY: ${{ (startsWith(inputs.model, 'codex') && needs.plan.outputs.protocol == 'codex' && inputs.llm_base_url == '' || needs.plan.outputs.mcp_key == 'OPENAI_API_KEY') && secrets.OPENAI_API_KEY || '' }}
+          GEMINI_API_KEY: ${{ (startsWith(inputs.model, 'gemini') && needs.plan.outputs.protocol == 'gemini' && inputs.llm_base_url == '' || needs.plan.outputs.mcp_key == 'GEMINI_API_KEY') && secrets.GEMINI_API_KEY || '' }}
           PERSONA: ${{ matrix.persona }}
           TEXT_SIZE: ${{ matrix.text_size }}
           THEME: ${{ matrix.theme }}
@@ -556,7 +596,7 @@ jobs:
           FAIL_ON: ${{ vars.FAIL_ON }}
           SETUP_BRIEF: ${{ vars.SETUP_BRIEF }}
           START_AT: ${{ vars.START_AT }}
-          TEST_ACCOUNT: ${{ needs.plan.outputs.protocol != 'chat' && secrets.TEST_ACCOUNT || '' }}
+          TEST_ACCOUNT: ${{ needs.plan.outputs.mcp_engine == '' && needs.plan.outputs.protocol != 'chat' && secrets.TEST_ACCOUNT || '' }}
           RECORD_VIDEO: ${{ inputs.record_video }}
         run: bash scripts/ios/run_agent.sh
 
@@ -589,6 +629,7 @@ jobs:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }   # no token in .git/config: the agent reads text the app wrote
       - name: Install the browser used by this persona
+        if: needs.plan.outputs.mcp_engine == ''
         env:
           WEB_DEVICE: ${{ matrix.emulate }}
         run: |
@@ -603,6 +644,17 @@ jobs:
           python3 -m playwright install --with-deps "$ENGINE" > /dev/null
       - if: (needs.plan.outputs.protocol == 'claude' || needs.plan.outputs.protocol == 'anthropic')
         run: npm install -g --silent @anthropic-ai/claude-code
+      - uses: actions/setup-python@v5
+        if: needs.plan.outputs.mcp_engine != ''
+        with: { python-version: "3.12" }
+      - uses: actions/setup-node@v4
+        if: needs.plan.outputs.mcp_engine == 'gemini' || needs.plan.outputs.mcp_engine == 'opencode'
+        with: { node-version: "24" }
+      - name: Install isolated MCP client
+        if: needs.plan.outputs.mcp_engine != ''
+        env:
+          MAT_ENGINE: ${{ needs.plan.outputs.mcp_engine }}
+        run: bash scripts/install_ci_agent.sh web
       - name: Codex CLI (model codex:<model>)
         if: startsWith(inputs.model, 'codex') && needs.plan.outputs.protocol == 'codex'
         run: npm install -g --silent @openai/codex@0.174.0   # the version tested with scripts/codex_agent.py
@@ -643,10 +695,11 @@ jobs:
       # the tester is told where a link to one of them would have gone.
       - name: Browser + agent
         env:
+          MAT_ENGINE: ${{ needs.plan.outputs.mcp_engine }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ needs.plan.outputs.protocol == 'claude' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
-          ANTHROPIC_API_KEY: ${{ needs.plan.outputs.protocol == 'claude' && secrets.ANTHROPIC_API_KEY || '' }}
-          OPENAI_API_KEY: ${{ startsWith(inputs.model, 'codex') && needs.plan.outputs.protocol == 'codex' && inputs.llm_base_url == '' && secrets.OPENAI_API_KEY || '' }}
-          GEMINI_API_KEY: ${{ startsWith(inputs.model, 'gemini') && needs.plan.outputs.protocol == 'gemini' && inputs.llm_base_url == '' && secrets.GEMINI_API_KEY || '' }}
+          ANTHROPIC_API_KEY: ${{ (needs.plan.outputs.protocol == 'claude' || needs.plan.outputs.mcp_key == 'ANTHROPIC_API_KEY') && secrets.ANTHROPIC_API_KEY || '' }}
+          OPENAI_API_KEY: ${{ (startsWith(inputs.model, 'codex') && needs.plan.outputs.protocol == 'codex' && inputs.llm_base_url == '' || needs.plan.outputs.mcp_key == 'OPENAI_API_KEY') && secrets.OPENAI_API_KEY || '' }}
+          GEMINI_API_KEY: ${{ (startsWith(inputs.model, 'gemini') && needs.plan.outputs.protocol == 'gemini' && inputs.llm_base_url == '' || needs.plan.outputs.mcp_key == 'GEMINI_API_KEY') && secrets.GEMINI_API_KEY || '' }}
           PERSONA: ${{ matrix.persona }}
           DEVICE: ${{ matrix.device }}
           WEB_DEVICE: ${{ matrix.emulate }}
@@ -667,7 +720,7 @@ jobs:
           MAX_BUDGET_USD: ${{ vars.MAX_BUDGET_USD }}
           LOOP_LIMIT: ${{ vars.LOOP_LIMIT }}
           FAIL_ON: ${{ vars.FAIL_ON }}
-          TEST_ACCOUNT: ${{ needs.plan.outputs.protocol != 'chat' && secrets.TEST_ACCOUNT || '' }}
+          TEST_ACCOUNT: ${{ needs.plan.outputs.mcp_engine == '' && needs.plan.outputs.protocol != 'chat' && secrets.TEST_ACCOUNT || '' }}
           RECORD_VIDEO: ${{ inputs.record_video }}
         run: bash scripts/web/run_agent.sh
 

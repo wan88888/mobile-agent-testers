@@ -35,6 +35,16 @@ class Plan(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "web_url"):
             self.plan(W="tom")
 
+    def test_local_probe_requires_adapter_and_preserves_build_checks(self):
+        inputs = dict(W="amelie", U="local:visual-probe", HAS_PASSPHRASE="false")
+        with self.assertRaisesRegex(ValueError, "isolated CLI"):
+            self.plan(A="none", **inputs)
+        with self.assertRaisesRegex(ValueError, "ARTIFACT_PASSPHRASE"):
+            self.plan(MAT_ENGINE="codex", **inputs)
+        plan = self.plan(A="none", MAT_ENGINE="codex", **inputs)
+        self.assertEqual([row["persona"] for row in json.loads(plan["web"])], ["amelie"])
+        self.assertEqual(plan["smoke"], "0")
+
     def test_replays_robots_and_mixed_runs(self):
         for case in ({"REPLAY_TRACES": "traces/demo"}, {"REPLAY_TRACES": "x", "REPAIR": "0"},
                      {"MAP": "robot"}, {"MAP": "changes"}):

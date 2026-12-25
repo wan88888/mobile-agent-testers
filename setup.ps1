@@ -39,22 +39,29 @@ if ($secrets -notcontains "ARTIFACT_PASSPHRASE") {
   Remove-Variable passphrase
   Write-Host "Secret ARTIFACT_PASSPHRASE set"
 }
+$choice = ""
 $demoArgs = ""
 if (($secrets -notcontains "CLAUDE_CODE_OAUTH_TOKEN") -and ($secrets -notcontains "ANTHROPIC_API_KEY")) {
   $providers = @("openai", "deepseek", "gemini", "kimi", "kimi-cn", "agnes")
   $choice = $providers | Where-Object { $secrets -contains (($_ -replace "-", "_").ToUpperInvariant() + "_API_KEY") } | Select-Object -First 1
+  if ((-not $choice) -and ($secrets -contains "LLM_API_KEY")) { $choice = "existing" }
   if (-not $choice) {
     Write-Host "Model access"
     Write-Host "  1) a Claude Pro/Max subscription: run 'claude setup-token' in another terminal and paste the token"
     Write-Host "  2) an Anthropic API key (pay per token)"
     Write-Host "  Or type a provider name: openai (ChatGPT API), deepseek, gemini, kimi, kimi-cn or agnes"
+    Write-Host "  For a CLI demo choose codex, gemini-cli or codex-deepseek (docs/agent-cli.md)"
     do { $choice = (Read-Host "Choose 1, 2 or a provider").Trim().ToLowerInvariant() }
-    while (($providers + @("1", "2", "chatgpt")) -notcontains $choice)
+    while (($providers + @("1", "2", "chatgpt", "codex", "gemini-cli", "codex-deepseek")) -notcontains $choice)
     if ($choice -eq "chatgpt") { $choice = "openai" }
   }
   $prefix = ""
   if ($choice -eq "1") { $name = "CLAUDE_CODE_OAUTH_TOKEN"; $prefix = "sk-ant-oat" }
   elseif ($choice -eq "2") { $name = "ANTHROPIC_API_KEY"; $prefix = "sk-ant-api" }
+  elseif ($choice -eq "codex") { $name = "OPENAI_API_KEY"; $demoArgs = " -f model=codex:gpt-5" }
+  elseif ($choice -eq "gemini-cli") { $name = "GEMINI_API_KEY"; $demoArgs = " -f model=gemini:gemini-2.5-flash" }
+  elseif ($choice -eq "codex-deepseek") { $name = "LLM_API_KEY"; $demoArgs = " -f model=codex:deepseek-flash" }
+  elseif ($choice -eq "existing") { $name = "LLM_API_KEY" }
   else {
     $name = ($choice -replace "-", "_").ToUpperInvariant() + "_API_KEY"
     $demoArgs = " -f llm_base_url=$choice"
@@ -78,6 +85,10 @@ git add results_public.pem
 git diff --cached --quiet
 if ($LASTEXITCODE -ne 0) { git commit -qm "Add results public key"; git push -q; Write-Host "Public key committed and pushed" }
 Write-Host ""
+if ($choice -eq "existing") {
+  Write-Host "LLM_API_KEY already exists. Choose the matching provider and model in Agent testers."
+  exit 0
+}
 Write-Host "Done. Run the demo (2 Android + 2 iOS testers on the demo app, about 20 min):"
 Write-Host "  gh workflow run agent-testers.yml$demoArgs"
 Write-Host "Follow it:"

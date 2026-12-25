@@ -28,23 +28,25 @@ if ! grep -qx ARTIFACT_PASSPHRASE <<<"$SECRETS"; then
   openssl rand -hex 32 | gh secret set ARTIFACT_PASSPHRASE
   echo "Secret ARTIFACT_PASSPHRASE set"
 fi
+CHOICE=""
 DEMO_ARGS=""
 if ! grep -qxE 'CLAUDE_CODE_OAUTH_TOKEN|ANTHROPIC_API_KEY' <<<"$SECRETS"; then
-  CHOICE=""
   for provider in openai deepseek gemini kimi kimi-cn agnes; do
     NAME=$(printf '%s_API_KEY' "${provider//-/_}" | tr '[:lower:]' '[:upper:]')
     if grep -qx "$NAME" <<<"$SECRETS"; then CHOICE=$provider; break; fi
   done
+  if [ -z "$CHOICE" ] && grep -qx LLM_API_KEY <<<"$SECRETS"; then CHOICE=existing; fi
   if [ -z "$CHOICE" ]; then
     echo
     echo "Model access"
     echo "  1) a Claude Pro/Max subscription: run 'claude setup-token' in another terminal and paste the token"
     echo "  2) an Anthropic API key (pay per token)"
     echo "  Or type a provider name: openai (ChatGPT API), deepseek, gemini, kimi, kimi-cn or agnes"
+    echo "  For a CLI demo choose codex, gemini-cli or codex-deepseek (docs/agent-cli.md)"
     while :; do
       read -rp "Choose 1, 2 or a provider: " CHOICE
       case "$CHOICE" in
-        1|2|openai|deepseek|gemini|kimi|kimi-cn|agnes) break ;;
+        1|2|openai|deepseek|gemini|kimi|kimi-cn|agnes|codex|gemini-cli|codex-deepseek) break ;;
         chatgpt) CHOICE=openai; break ;;
       esac
     done
@@ -55,6 +57,14 @@ if ! grep -qxE 'CLAUDE_CODE_OAUTH_TOKEN|ANTHROPIC_API_KEY' <<<"$SECRETS"; then
     command -v claude >/dev/null || echo "Claude Code is not installed here: npm install -g @anthropic-ai/claude-code, then claude setup-token"
   elif [ "$CHOICE" = 2 ]; then
     NAME=ANTHROPIC_API_KEY PREFIX=sk-ant-api KIND="Anthropic API key"
+  elif [ "$CHOICE" = codex ]; then
+    NAME=OPENAI_API_KEY DEMO_ARGS=" -f model=codex:gpt-5"
+  elif [ "$CHOICE" = gemini-cli ]; then
+    NAME=GEMINI_API_KEY DEMO_ARGS=" -f model=gemini:gemini-2.5-flash"
+  elif [ "$CHOICE" = codex-deepseek ]; then
+    NAME=LLM_API_KEY DEMO_ARGS=" -f model=codex:deepseek-flash"
+  elif [ "$CHOICE" = existing ]; then
+    NAME=LLM_API_KEY
   else
     NAME=$(printf '%s_API_KEY' "${CHOICE//-/_}" | tr '[:lower:]' '[:upper:]')
     DEMO_ARGS=" -f llm_base_url=$CHOICE"
@@ -83,6 +93,10 @@ fi
 if ! git diff --quiet -- results_public.pem 2>/dev/null || ! git ls-files --error-unmatch results_public.pem >/dev/null 2>&1; then
   git add results_public.pem && git commit -qm "Add results public key" && git push -q
   echo "Public key committed and pushed"
+fi
+if [ "$CHOICE" = existing ]; then
+  echo "LLM_API_KEY already exists. Choose the matching provider and model in Agent testers."
+  exit 0
 fi
 cat <<MSG
 

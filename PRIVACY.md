@@ -8,7 +8,8 @@ account.
 - The workflow runs in your own GitHub repository, on GitHub Actions, and calls
   the model provider you select (Claude by default) with your own credentials.
   That provider receives the mission, persona, screenshots, visible text, action
-  history and any bug report supplied for the test. Its data policies apply.
+  history, tool results and any bug report supplied for the test. See the
+  [agent CLI options](docs/agent-cli.md). GitHub’s and the provider’s terms apply.
 - Test results (reports, screenshots, logs, app builds) are encrypted with your
   public key before upload. Only you hold the private key.
 - Analytics hosts listed in `block_hosts` are blocked inside the test phones.
