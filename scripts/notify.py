@@ -4,8 +4,8 @@ Opt-in and local only: collect.sh calls it on your machine, after decryption, an
 only when SUMMARY_WEBHOOK_URL is set. Nothing is posted from the workflow. The
 webhook URL comes from that environment variable, never from the repo, and neither
 the URL nor the message is printed: only whether it was posted.
-The message says how many reports and distinct bugs (identical titles merged, as in
-SUMMARY.md without SUMMARY_GROUPING), the top ones by severity and which personas hit them.
+The message says how many reports and distinct bugs (merged as in SUMMARY.md without
+SUMMARY_GROUPING), the top ones in its order and which personas hit them.
 Slack or Discord is picked from the webhook host; SUMMARY_WEBHOOK_KIND=slack|discord overrides it.
 The message ends with one line that names the tool; SUMMARY_CREDIT=0 removes it.
 Usage: SUMMARY_WEBHOOK_URL=https://hooks.slack.com/... python3 scripts/notify.py <collected_run_dir>"""
@@ -22,13 +22,14 @@ LIMIT = 1900   # Discord refuses a content longer than 2000 characters
 
 
 def bugs(findings):
-    """Distinct bugs, most severe and most shared first, as in SUMMARY.md."""
+    """Distinct bugs, in the order of SUMMARY.md."""
     by_id, rows = {f["id"]: f for f in findings}, []
-    for g in summarize.group_by_title(findings):
+    for g in summarize.group_by_words(findings):
         fs = [by_id[i] for i in g["ids"]]
         rows.append({"title": g["title"], "personas": sorted({f["persona"] for f in fs}),
+                     "evidence": summarize.backed(fs)[0],
                      "sev": min((f["severity"] for f in fs), key=lambda s: summarize.ORDER.get(s, 9))})
-    rows.sort(key=lambda r: (summarize.ORDER.get(r["sev"], 9), -len(r["personas"]), r["title"].lower()))
+    rows.sort(key=summarize.rank)
     return rows
 
 

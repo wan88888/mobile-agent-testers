@@ -1,7 +1,9 @@
 # Deliberate bugs in Tiny Todo (spoilers)
 
 The demo app ships with 11 known bugs so you can score your agents. Run the
-testers, read `SUMMARY.md`, and count how many of these they report.
+testers, then `python3 scripts/score_demo.py runs/<run id>` counts how many of
+these they report, by the words of the titles. The run's public log has the same
+count for each tester, as numbers.
 
 | # | Screen | Bug | Who should catch it |
 |---|---|---|---|

@@ -11,3 +11,6 @@ demo-app/ios/
 demo-app/.expo/
 .DS_Store
 __pycache__/
+
+# the TEST_ACCOUNT secret, written for the agent during a run
+test_account.md

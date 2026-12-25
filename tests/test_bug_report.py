@@ -60,6 +60,30 @@ class BugReport(unittest.TestCase):
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertEqual(self.gh_calls(), [])
 
+    def test_dot_segments_are_treated_as_plain_text(self):
+        for report in (
+            "../orgs#1",
+            "owner/..#1",
+            "./repo#1",
+            "owner/.#1",
+            "https://github.com/../repo/issues/1",
+            "https://github.com/owner/../issues/1",
+            "https://github.com/./repo/issues/1",
+            "https://github.com/owner/./issues/1",
+        ):
+            with self.subTest(report=report):
+                if self.calls.exists():
+                    self.calls.unlink()
+                out = self.run_script(report)
+                self.assertEqual(out.returncode, 0, out.stderr)
+                self.assertEqual(self.gh_calls(), [])
+                self.assertEqual((self.cwd / "bug_report.md").read_text(), report + "\n")
+
+    def test_dot_prefixed_repo_name_remains_valid(self):
+        out = self.run_script("org/.github#12")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertTrue(self.gh_calls()[0].startswith("api repos/org/.github/issues/12 --jq "))
+
     def test_empty_report_fails(self):
         self.assertNotEqual(self.run_script("").returncode, 0)
 

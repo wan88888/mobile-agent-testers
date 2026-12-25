@@ -19,6 +19,7 @@ Only the tools can drive it: each request carries the key that serve writes to a
 import contextlib
 import hmac
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -33,26 +34,65 @@ from page_js import CHOOSE_JS, ELEMENTS_JS, PAN_JS, SELECT_FOCUSED_JS
 
 PORT = int(os.environ.get("WEB_PORT", "9333"))
 MAX_EVENTS = 40
+MAX_BODY = 1_000_000
 LOCAL = build_opener(ProxyHandler({}))  # the browser is on this machine: never through an HTTP proxy
 
 
 def host_blocked(url, hosts):
     """True if the URL's host is one of hosts or a subdomain of one (a final dot changes nothing)."""
+    if not isinstance(url, str):
+        return False
     host = (urlsplit(url).hostname or "").lower().rstrip(".")
-    return any(host == h or host.endswith("." + h) for h in (x.lower().rstrip(".") for x in hosts))
+    if not host:
+        return False
+    return any(
+        h and (host == h or host.endswith("." + h))
+        for h in (x.strip().lower().rstrip(".") for x in hosts if isinstance(x, str))
+    )
 
 
-def numbers(args):
+def numbers(args, count=None):
     """The numbers of a gesture's arguments (positions in CSS pixels)."""
-    try:
-        return [float(x) for x in args]
-    except ValueError:
-        raise SystemExit(f"positions must be numbers: {' '.join(args)}") from None
+    if count is not None and len(args) < count:
+        raise SystemExit(f"expected {count} positions, got {len(args)}")
+    selected = args[:count] if count is not None else args
+    vals = []
+    for x in selected:
+        if isinstance(x, bool):
+            raise SystemExit(f"positions must be finite numbers: {' '.join(map(str, selected))}")
+        try:
+            v = float(x)
+        except (TypeError, ValueError):
+            raise SystemExit(f"positions must be finite numbers: {' '.join(map(str, selected))}") from None
+        if not math.isfinite(v):
+            raise SystemExit(f"positions must be finite numbers: {' '.join(map(str, selected))}")
+        vals.append(v)
+    return vals
 
 
 def key_file():
     """The file that holds the running browser's key (RUNNER_TEMP, else the user's temp folder)."""
     return os.path.join(os.environ.get("RUNNER_TEMP") or tempfile.gettempdir(), f"web-browser-{PORT}.key")
+
+
+def write_key_file(path, key):
+    """Write the browser key to a new owner-only file, refusing symlinks and stale loose permissions."""
+    if os.path.islink(path):
+        raise OSError("refusing to write browser key through symlink")
+    try:
+        os.unlink(path)
+    except FileNotFoundError:
+        pass
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(path, flags, 0o600)
+    try:
+        if hasattr(os, "fchmod"):
+            os.fchmod(fd, 0o600)
+    except Exception:
+        os.close(fd)
+        raise
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(key)
 
 
 def call(do, *args, timeout=90):
@@ -216,7 +256,7 @@ class Browser:
         return {"ok": True}
 
     def cmd_screen(self, a):
-        if not a or not a[0].endswith(".png"):
+        if not a or not isinstance(a[0], str) or not a[0].endswith(".png"):
             return {"error": "screen needs the path of a .png file"}
         self.settle()
         self.pump(300)
@@ -227,15 +267,15 @@ class Browser:
         return state
 
     def cmd_tap(self, a):
-        x, y = numbers(a[:2])
+        x, y = numbers(a, 2)
         self.page.touchscreen.tap(*self.to_input(x, y))
 
     def cmd_long_press(self, a):
-        x, y = numbers(a[:2])
+        x, y = numbers(a, 2)
         (self.touch if self.engine == "chromium" else self.drag)([(x, y)], hold=1.0)
 
     def cmd_swipe(self, a):
-        x1, y1, x2, y2 = numbers(a[:4])
+        x1, y1, x2, y2 = numbers(a, 4)
         steps = [(x1 + (x2 - x1) * i / 12, y1 + (y2 - y1) * i / 12) for i in range(13)]
         if self.engine == "chromium":
             self.touch(steps)
@@ -264,8 +304,11 @@ class Browser:
         return None
 
     def cmd_choose(self, a):
-        x, y = numbers(a[:2])
-        out = self.page.evaluate(CHOOSE_JS, [x, y, a[2] if len(a) > 2 else ""])
+        x, y = numbers(a, 2)
+        choice = a[2] if len(a) > 2 else ""
+        if not isinstance(choice, str):
+            return {"error": "choose option must be a string"}
+        out = self.page.evaluate(CHOOSE_JS, [x, y, choice])
         self.settle()
         return out
 
@@ -288,12 +331,16 @@ class Browser:
         self.page.reload(timeout=30000)
 
     def cmd_url(self, a):
-        if not a or urlsplit(a[0]).scheme not in ("http", "https"):
+        target = a[0] if a and isinstance(a[0], str) else ""
+        parsed = urlsplit(target)
+        if parsed.scheme not in ("http", "https") or not parsed.hostname:
             return {"error": "url takes an http or https address"}
-        site = self.home[4:] if self.home.startswith("www.") else self.home
-        if not host_blocked(a[0], [site]):  # same check: this host or a subdomain of it
+        if self.hosts and host_blocked(target, self.hosts):
+            return {"error": "url is on a blocked host"}
+        site = (self.home[4:] if self.home.startswith("www.") else self.home).rstrip(".")
+        if not site or not host_blocked(target, [site]):  # same check: this host or a subdomain of it
             return {"error": f"url opens pages of the site under test only ({site}); follow its links to go elsewhere"}
-        self.page.goto(a[0], wait_until="domcontentloaded", timeout=30000)
+        self.page.goto(target, wait_until="domcontentloaded", timeout=30000)
         return None
 
     def cmd_type(self, a):
@@ -307,6 +354,8 @@ class Browser:
         return {"ok": True, "focused": True}
 
     def do(self, cmd, args):
+        if not isinstance(cmd, str) or not isinstance(args, list):
+            return {"error": "command must be a string and args must be a list"}
         method = getattr(self, "cmd_" + cmd.replace("-", "_"), None)
         if method is None:
             return {"error": f"unknown command: {cmd}"}
@@ -335,12 +384,26 @@ def handler(b, key, done):
                 self.send_error(403)
                 return
             try:
-                req = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-                if req["do"] == "stop":
-                    done.append(True)
-                    out = {"ok": True}
+                raw_len = self.headers.get("Content-Length")
+                try:
+                    length = int(raw_len)
+                except (TypeError, ValueError):
+                    length = -1
+                if length < 0 or length > MAX_BODY:
+                    out = {"error": "invalid Content-Length"}
                 else:
-                    out = b.do(req["do"], req.get("args", []))
+                    req = json.loads(self.rfile.read(length))
+                    if not isinstance(req, dict) or not isinstance(req.get("do"), str):
+                        out = {"error": "request must be a JSON object with string 'do'"}
+                    elif req["do"] == "stop":
+                        done.append(True)
+                        out = {"ok": True}
+                    else:
+                        args = req.get("args", [])
+                        if not isinstance(args, list):
+                            out = {"error": "request 'args' must be a list"}
+                        else:
+                            out = b.do(req["do"], args)
             except (Exception, SystemExit) as e:  # the agent reads what went wrong and tries something else
                 first = str(e).splitlines()[0][:200] if str(e) else ""
                 out = {"error": f"{e.__class__.__name__}: {first}"}
@@ -365,9 +428,7 @@ def serve():
     with sync_playwright() as pw:
         b, done, key = Browser(pw, os.environ), [], secrets.token_hex(16)
         server.RequestHandlerClass = handler(b, key, done)
-        fd = os.open(key_file(), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w") as f:
-            f.write(key)
+        write_key_file(key_file(), key)
         print(f"browser ready: {b.engine}, port {PORT}", flush=True)
         while not done:
             server.handle_request()

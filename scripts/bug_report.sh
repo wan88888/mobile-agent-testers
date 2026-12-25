@@ -8,8 +8,18 @@ set -euo pipefail
 R=${BUG_REPORT:?BUG_REPORT is empty}
 URL='^https://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/issues/([0-9]+)/?$'
 REF='^([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#([0-9]+)$'
+SLUG=""
 if [[ "$R" =~ $URL ]] || [[ "$R" =~ $REF ]]; then
-  gh api "repos/${BASH_REMATCH[1]}/issues/${BASH_REMATCH[2]}" \
+  CANDIDATE=${BASH_REMATCH[1]}
+  NUM=${BASH_REMATCH[2]}
+  OWNER=${CANDIDATE%%/*}
+  REPO_NAME=${CANDIDATE#*/}
+  if [ "$OWNER" != "." ] && [ "$OWNER" != ".." ] && [ "$REPO_NAME" != "." ] && [ "$REPO_NAME" != ".." ]; then
+    SLUG=$CANDIDATE
+  fi
+fi
+if [ -n "$SLUG" ]; then
+  gh api "repos/$SLUG/issues/$NUM" \
     --jq '"# " + .title + "\n\nReported in " + .html_url + "\n\n" + (.body // "")' > bug_report.md
 else
   printf '%s\n' "$R" > bug_report.md

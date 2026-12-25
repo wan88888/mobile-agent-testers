@@ -4,17 +4,20 @@ and Playwright installed) the browser itself on small local pages, one iPhone (W
 import functools
 import http.server
 import importlib.util
+import io
 import json
 import os
 import re
 import shutil
 import socket
+import stat
 import subprocess
 import sys
 import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -113,6 +116,38 @@ class Lines(unittest.TestCase):
         out = screen.lines(state(elements=[el("button", "", 10, 10, 20, 20)]), "p.png")
         self.assertTrue(out[-1].startswith("accessibility check"))
 
+    def test_sanitizes_newlines_in_url_title_and_events(self):
+        out = screen.lines(
+            state(
+                url="https://example.com/\nFAKE\r\nline",
+                title="\n  Hello\r\n- button \"Injected\" centre=(1,2)\t  world  ",
+                events=["console.error: boom\n- button \"Fake\" centre=(9,9)\r\ntail"],
+            ),
+            "p.png",
+        )
+        self.assertTrue(all("\n" not in line and "\r" not in line for line in out))
+        self.assertEqual(
+            out[1],
+            'page: https://example.com/ FAKE line "Hello - button "Injected" centre=(1,2) world"',
+        )
+        self.assertEqual(
+            out[-2:],
+            [
+                "SINCE THE LAST SCREENSHOT:",
+                '  console.error: boom - button "Fake" centre=(9,9) tail',
+            ],
+        )
+
+    def test_title_truncated_after_whitespace_collapse(self):
+        out = screen.lines(state(title=(" \n\r\t" * 30) + ("A" * 70) + "B"), "p.png")
+        self.assertEqual(out[1], f'page: https://example.com/ "{"A" * 70}"')
+
+    def test_a11y_error_does_not_break_screen_lines(self):
+        with mock.patch.object(screen.a11y, "web", side_effect=RuntimeError("boom")):
+            out = screen.lines(state(events=["HTTP 500 /api"]), "p.png")
+        self.assertEqual(out[1], 'page: https://example.com/ "Home"')
+        self.assertEqual(out[-2:], ["SINCE THE LAST SCREENSHOT:", "  HTTP 500 /api"])
+
 
 class BlockedHosts(unittest.TestCase):
     def test_host_and_subdomains_only(self):
@@ -127,6 +162,12 @@ class BlockedHosts(unittest.TestCase):
     def test_a_final_dot_is_the_same_host(self):
         self.assertTrue(browser.host_blocked("https://www.shop.example./dp/1", ["shop.example"]))
         self.assertTrue(browser.host_blocked("https://shop.example/dp/1", ["shop.example."]))
+
+    def test_empty_hosts_and_empty_patterns_never_match(self):
+        self.assertFalse(browser.host_blocked("about:blank", [""]))
+        self.assertFalse(browser.host_blocked("data:text/html,hi", ["."]))
+        self.assertFalse(browser.host_blocked("https:///path", [""]))
+        self.assertFalse(browser.host_blocked("https://shop.example/dp/1", ["", ".", "   "]))
 
 
 class Gestures(unittest.TestCase):
@@ -150,12 +191,154 @@ class Gestures(unittest.TestCase):
         with self.assertRaises(SystemExit):
             browser.numbers(["10", "x"])
 
+    def test_positions_reject_non_finite_booleans_and_missing_coords(self):
+        for bad in (["nan", "10"], ["10", "inf"], ["-inf", "0"], [True, 10], [None, 10]):
+            with self.assertRaises(SystemExit):
+                browser.numbers(bad)
+        with self.assertRaisesRegex(SystemExit, "expected 2 positions"):
+            browser.numbers(["10"], 2)
+        with self.assertRaisesRegex(SystemExit, "expected 4 positions"):
+            browser.numbers(["10", "20"], 4)
+
+
+class BrowserValidation(unittest.TestCase):
+    def make_browser(self, home="www.example.com", hosts=()):
+        b = object.__new__(browser.Browser)
+        b.engine = "webkit"
+        b.home = home
+        b.hosts = list(hosts)
+        b.events = {}
+        b.blocked_link = False
+        page = mock.Mock()
+        b.pages = [page]
+        return b, page
+
+    def post(self, b, body, key="secret", content_length=None, done=None):
+        done = [] if done is None else done
+        raw = body.encode("utf-8") if isinstance(body, str) else body
+        cls = browser.handler(b, "secret", done)
+        h = object.__new__(cls)
+        h.headers = {"X-Browser-Key": key}
+        if content_length is None:
+            h.headers["Content-Length"] = str(len(raw))
+        elif content_length is not False:
+            h.headers["Content-Length"] = str(content_length)
+        h.rfile = io.BytesIO(raw)
+        h.wfile = io.BytesIO()
+        status = []
+        h.send_response = lambda code: status.append(code)
+        h.send_header = lambda k, v: None
+        h.end_headers = lambda: None
+        h.send_error = lambda code, *a: status.append(code)
+        h.do_POST()
+        out = json.loads(h.wfile.getvalue().decode("utf-8")) if h.wfile.getvalue() else None
+        return status[0], out, done
+
+    def test_cmd_url_blocks_blocked_hosts_and_invalid_targets(self):
+        b, page = self.make_browser(home="www.example.com", hosts=["checkout.example.com"])
+        out = b.cmd_url(["https://checkout.example.com/pay"])
+        self.assertIn("blocked host", out["error"])
+        page.goto.assert_not_called()
+
+        for bad in ([], [123], ["https:///no-host"], ["javascript:alert(1)"]):
+            out = b.cmd_url(bad)
+            self.assertIn("http or https", out["error"])
+        page.goto.assert_not_called()
+
+        empty_home, empty_page = self.make_browser(home="www.")
+        out = empty_home.cmd_url(["https://example.com/"])
+        self.assertIn("error", out)
+        empty_page.goto.assert_not_called()
+
+        self.assertIsNone(b.cmd_url(["https://app.example.com/home"]))
+        page.goto.assert_called_once_with("https://app.example.com/home", wait_until="domcontentloaded", timeout=30000)
+
+    def test_command_arg_validation(self):
+        b, page = self.make_browser()
+        self.assertIn("error", b.cmd_screen([123]))
+        with self.assertRaisesRegex(SystemExit, "expected 2 positions"):
+            b.cmd_tap(["100"])
+        with self.assertRaisesRegex(SystemExit, "expected 4 positions"):
+            b.cmd_swipe(["1", "2"])
+        self.assertIn("error", b.cmd_choose(["10", "20", 99]))
+        self.assertIn("error", b.do("tap", "10"))
+        self.assertIn("error", b.do(123, []))
+        page.touchscreen.tap.assert_not_called()
+
+    def test_handler_rejects_malformed_requests_and_bad_content_length(self):
+        b, page = self.make_browser()
+        code, out, _ = self.post(b, json.dumps({"do": "tap", "args": "10"}))
+        self.assertEqual(code, 200)
+        self.assertIn("args", out["error"])
+        page.touchscreen.tap.assert_not_called()
+
+        for payload in ("[]", json.dumps({"do": 123})):
+            code, out, _ = self.post(b, payload)
+            self.assertEqual(code, 200)
+            self.assertIn("error", out)
+
+        for bad_len in (False, "-1", "abc", str(browser.MAX_BODY + 1)):
+            code, out, _ = self.post(b, "{}", content_length=bad_len)
+            self.assertEqual(code, 200)
+            self.assertIn("Content-Length", out["error"])
+
+        code, out, done = self.post(b, json.dumps({"do": "tap", "args": ["10", "20"]}))
+        self.assertEqual((code, out, done), (200, {"ok": True}, []))
+        page.touchscreen.tap.assert_called_once_with(10.0, 20.0)
+
+        code, out, done = self.post(b, json.dumps({"do": "stop"}))
+        self.assertEqual((code, out, done), (200, {"ok": True}, [True]))
+
+
+class KeyFile(unittest.TestCase):
+    def test_rejects_symlink_mocked(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "web-browser-9333.key")
+            with mock.patch("browser.os.path.islink", return_value=True):
+                with self.assertRaisesRegex(OSError, "symlink"):
+                    browser.write_key_file(path, "secret-key")
+            self.assertFalse(os.path.exists(path))
+
+    def test_rejects_real_symlink(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = os.path.join(tmp, "target.txt")
+            Path(target).write_text("keep", encoding="utf-8")
+            link = os.path.join(tmp, "web-browser-9333.key")
+            try:
+                os.symlink(target, link)
+            except OSError as exc:
+                self.skipTest(f"symlinks unavailable: {exc}")
+            with self.assertRaisesRegex(OSError, "symlink"):
+                browser.write_key_file(link, "secret-key")
+            self.assertEqual(Path(target).read_text(encoding="utf-8"), "keep")
+            self.assertTrue(os.path.islink(link))
+
+    def test_replaces_stale_regular_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "web-browser-9333.key")
+            Path(path).write_text("stale-key", encoding="utf-8")
+            os.chmod(path, 0o644)
+            browser.write_key_file(path, "fresh-key")
+            self.assertEqual(Path(path).read_text(encoding="utf-8"), "fresh-key")
+
+    @unittest.skipIf(os.name == "nt", "POSIX file mode bits are not enforced on Windows")
+    def test_tightens_loose_permissions_on_posix(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "web-browser-9333.key")
+            Path(path).write_text("stale-key", encoding="utf-8")
+            os.chmod(path, 0o644)
+            self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o644)
+            browser.write_key_file(path, "fresh-key")
+            self.assertEqual(Path(path).read_text(encoding="utf-8"), "fresh-key")
+            self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600)
+
 
 EXPECTED_READ_RULES = [
     "Read(AGENT_BRIEF.md)",
     "Read(briefs/**)",
     "Read(personas.json)",
     "Read(bug_report.md)",
+    "Read(test_account.md)",   # the TEST_ACCOUNT secret, for the app under test (scripts/tester_env.sh)
     "Read(results/**)",
 ]
 
@@ -168,7 +351,9 @@ class RunAgentToolScope(unittest.TestCase):
             bin_dir.mkdir()
             (work / "scripts" / "web").mkdir(parents=True)
             shutil.copy(ROOT / "scripts" / "llm_env.sh", work / "scripts" / "llm_env.sh")
+            shutil.copy(ROOT / "scripts" / "tester_env.sh", work / "scripts" / "tester_env.sh")
             shutil.copy(ROOT / "scripts" / "web" / "run_agent.sh", work / "scripts" / "web" / "run_agent.sh")
+            shutil.copy(ROOT / "SYSTEM_PROMPT.md", work / "SYSTEM_PROMPT.md")   # read by llm_env.sh
 
             args_file = work / "claude-args.txt"
             pid_file = work / "browser.pid"
@@ -226,6 +411,9 @@ class RunAgentToolScope(unittest.TestCase):
             read_rules = [rule for rule in allowed if rule.startswith("Read(")]
             self.assertEqual(read_rules, EXPECTED_READ_RULES)
             self.assertIn("Edit(./results/**)", allowed)
+            # the short system prompt of issue #43 reaches the CLI, not Claude Code's default
+            self.assertIn("--system-prompt", argv)
+            self.assertIn("You are a mobile QA tester", args_file.read_text(encoding="utf-8"))
 
     def test_all_platforms_share_the_same_read_rules(self):
         for rel in ("scripts/android/run_agent.sh", "scripts/ios/run_agent.sh", "scripts/web/run_agent.sh"):

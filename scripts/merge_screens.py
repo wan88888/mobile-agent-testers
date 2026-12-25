@@ -15,8 +15,8 @@ The map shows it with "merged by Claude" and a Separate button. Traces never cha
 """
 import argparse
 import json
+import math
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -24,6 +24,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import dashboard  # noqa: E402
+from summarize import claude_result, extract_json_object  # noqa: E402
 
 PROMPT = """Below are the screens an app map shows as separate cards. Testers used the same
 app on different phones and tablets, on Android or iOS, in different languages and text sizes.
@@ -52,9 +53,14 @@ def describe(run, group_id, group):
     names = []
     for e in elements:
         name = (e["label"] or e["id"])[:40]
-        if name and name not in names:
-            names.append(("*" if e["clickable"] else "") + name)
-    return f'{group_id}: {", ".join(sorted(set(who)))} | {group["title"] or "?"} | {"; ".join(names[:25])}'
+        if not name:
+            continue
+        entry = ("*" if e["clickable"] else "") + name
+        if entry not in names:
+            names.append(entry)
+            if len(names) == 25:
+                break
+    return f'{group_id}: {", ".join(sorted(set(who)))} | {group["title"] or "?"} | {"; ".join(names)}'
 
 
 def ask_claude(cards, model):
@@ -64,24 +70,38 @@ def ask_claude(cards, model):
     out = subprocess.run([exe, "-p", "--tools", "", "--allowedTools", "", "--output-format", "json", "--model", model],
                          input=PROMPT.format(cards="\n".join(cards)), capture_output=True, text=True,
                          encoding="utf-8", errors="replace", timeout=600)
-    answer = json.loads(out.stdout)
-    pairs = json.loads(re.search(r"\{.*\}", answer.get("result", ""), re.S).group(0))["same"]
-    return pairs, answer.get("total_cost_usd")
+    answer = claude_result(json.loads(out.stdout))
+    if answer is None or answer.get("is_error"):
+        raise ValueError("no Claude result")
+    payload = extract_json_object(answer.get("result"), "same")
+    if payload is None:
+        raise ValueError("no merge JSON")
+    return payload["same"], answer.get("total_cost_usd")
 
 
 def apply(roots, run, pairs):
     """Writes each pair as a sameAs of the second card's first screenshot. Returns how many were new."""
     groups, written = run["groups"], 0
     for pair in pairs if isinstance(pairs, list) else []:
-        if not (isinstance(pair, list) and len(pair) == 2 and all(g in groups for g in pair) and pair[0] != pair[1]):
+        if not (isinstance(pair, list) and len(pair) == 2
+                and all(isinstance(g, str) and g in groups for g in pair) and pair[0] != pair[1]):
             continue
         to, moved = groups[pair[0]]["members"][0], groups[pair[1]]["members"][0]
         folder = dashboard.locate(roots, moved["key"])
         if not folder:
             continue
         path = folder / "trace.notes.json"
-        notes = dashboard.read_json(path) or {"schema": dashboard.NOTES_SCHEMA, "screens": {}}
-        same = notes.setdefault("sameAs", {})
+        if path.is_symlink():
+            continue
+        regular = dashboard.regular_file(folder, "trace.notes.json")
+        if path.exists() and regular is None:
+            continue
+        raw = dashboard.read_json(regular)
+        notes = raw if isinstance(raw, dict) and raw else {"schema": dashboard.NOTES_SCHEMA, "screens": {}}
+        same = notes.get("sameAs")
+        if not isinstance(same, dict):
+            same = {}
+            notes["sameAs"] = same
         if moved["nn"] in same:   # a merge made by hand stays
             continue
         same[moved["nn"]] = {"key": to["key"], "nn": to["nn"], "by": "claude"}
@@ -114,8 +134,10 @@ def main(argv=None):
         print(f"Claude gave no usable answer ({type(e).__name__}): nothing merged.", file=sys.stderr)
         return 1
     n = apply(roots, run, pairs)
-    print(f"{n} merges written to trace.notes.json" + (f", ${cost:.2f}" if isinstance(cost, (int, float)) else "")
-          + ". Open the map to check them: each has a Separate button.")
+    cost_text = (f", ${cost:.2f}"
+                 if isinstance(cost, (int, float)) and not isinstance(cost, bool) and math.isfinite(cost) else "")
+    print(f"{n} merges written to trace.notes.json{cost_text}"
+          ". Open the map to check them: each has a Separate button.")
     return 0
 
 

@@ -2,10 +2,13 @@
 import contextlib
 import io
 import json
+import os
+import shutil
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -38,6 +41,20 @@ class NextVersion(FakeShop):
             self.said["contact"] = "Something went wrong"
         else:
             super().tap(x, y)
+
+
+class WithIntro(FakeShop):
+    """The same app with a new first screen, which has the title of the home and its Settings."""
+    SCREENS = dict(FakeShop.SCREENS, intro=("Your tasks", [], ["Start", "Settings"]))
+
+    def restart(self):
+        super().restart()
+        self.stack = ["intro"]
+
+    def tap(self, x, y):
+        super().tap(x, y)
+        if self.taps[-1] == "Start":
+            self.stack.append("signup")
 
 
 def robot_map(app):
@@ -85,6 +102,13 @@ class MapDiffTest(unittest.TestCase):
         for name in ("Language", "Settings", "notes"):
             self.assertNotIn(name, line)
 
+    def test_a_new_screen_does_not_take_the_kept_screen_of_an_unchanged_one(self):
+        # the robot sees the intro first; the home behind it did not change
+        kept, now = robot_map(FakeShop()), robot_map(WithIntro())
+        changes = map_diff.compare(map_diff.robot_screens(kept), map_diff.robot_screens(now))
+        self.assertEqual([(s["name"], s["path"]) for s in changes["new"]], [("Your tasks", "(launch)")])
+        self.assertEqual((changes["changed"], changes["not_reached"], changes["same"]), ([], [], 7))
+
     def test_an_unreadable_kept_map_never_fails_the_run(self):
         bad = Path(tempfile.mkdtemp()) / "map.json"
         bad.write_text("not json")
@@ -109,6 +133,235 @@ class MapDiffTest(unittest.TestCase):
         self.assertIn("REPLAY_TIMES=1", block)
         self.assertLess(block.index("export ECR_REAL_ADB"), block.index("crawl.py"))   # the shim needs the real adb
         self.assertNotIn("claude", block)
+
+    def test_robot_screens_blocks_path_traversal_and_absolute_paths(self):
+        base = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, base, True)
+        outside = base / "outside"
+        outside.mkdir()
+        secret_xml = (
+            '<hierarchy><node class="android.widget.Button" package="com.secret" '
+            'text="Secret Token" content-desc="" resource-id="com.secret:id/leak" '
+            'clickable="true" password="false" bounds="[0,0][100,100]"/></hierarchy>'
+        )
+        (outside / "secret.xml").write_text(secret_xml, encoding="utf-8")
+
+        results = base / "results"
+        (results / "map-01").mkdir(parents=True)
+        (results / "findings.json").write_text(json.dumps({
+            "mode": "map",
+            "screens_found": [
+                {"name": "Rel", "path": "start", "screens": ["../outside/secret"]},
+                {"name": "Nested", "path": "start", "screens": ["map-01/../../outside/secret"]},
+                {"name": "Abs", "path": "start", "screens": [str(outside / "secret")]},
+            ],
+        }), encoding="utf-8")
+
+        screens = map_diff.robot_screens(results)
+        for s in screens:
+            self.assertEqual(s["signature"], [])
+        saved_path = base / "map.json"
+        map_diff.save(results, APP, saved_path)
+        saved_text = saved_path.read_text(encoding="utf-8")
+        self.assertNotIn("Secret Token", saved_text)
+        self.assertNotIn("com.secret:id/leak", saved_text)
+
+    def test_robot_screens_skips_symlinked_xml(self):
+        base = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, base, True)
+        outside = base / "outside"
+        outside.mkdir()
+        secret_xml = (
+            '<hierarchy><node class="android.widget.Button" package="com.secret" '
+            'text="Secret Link" content-desc="" resource-id="com.secret:id/link" '
+            'clickable="true" password="false" bounds="[0,0][100,100]"/></hierarchy>'
+        )
+        target = outside / "secret.xml"
+        target.write_text(secret_xml, encoding="utf-8")
+
+        results = base / "results"
+        (results / "map-01").mkdir(parents=True)
+        link = results / "map-01" / "01.xml"
+        try:
+            link.symlink_to(target)
+        except OSError:
+            self.skipTest("symlinks are not permitted in this environment")
+        (results / "findings.json").write_text(json.dumps({
+            "mode": "map",
+            "screens_found": [{"name": "Linked", "path": "start", "screens": ["map-01/01"]}],
+        }), encoding="utf-8")
+
+        screens = map_diff.robot_screens(results)
+        self.assertEqual(screens, [{"name": "Linked", "path": "start", "signature": []}])
+
+    def test_robot_screens_handles_malformed_findings(self):
+        base = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, base, True)
+        results = base / "results"
+        results.mkdir()
+        payloads = [
+            [],
+            ["bad"],
+            "err",
+            {"screens_found": None},
+            {"screens_found": "bad"},
+            {"screens_found": [
+                "bad",
+                None,
+                {"name": "NullScreens", "path": "start", "screens": None},
+                {"name": "BadWhere", "path": "start", "screens": [["01"], 123, None]},
+            ]},
+        ]
+        for payload in payloads:
+            (results / "findings.json").write_text(json.dumps(payload), encoding="utf-8")
+            screens = map_diff.robot_screens(results)
+            self.assertIsInstance(screens, list)
+            for s in screens:
+                self.assertEqual(s["signature"], [])
+
+    def test_compare_does_not_match_unnamed_screens_by_missing_title(self):
+        kept = [
+            {"name": None, "path": "a", "signature": ["label:Back", "label:Alpha", "label:Beta", "label:Gamma"]},
+            {"name": "", "path": "empty-a", "signature": []},
+        ]
+        now = [
+            {"name": None, "path": "b", "signature": ["label:Back", "label:One", "label:Two", "label:Three"]},
+            {"name": "", "path": "empty-b", "signature": []},
+        ]
+        changes = map_diff.compare(kept, now)
+        self.assertEqual(changes["same"], 0)
+        self.assertEqual(changes["changed"], [])
+        self.assertEqual(len(changes["new"]), 2)
+        self.assertEqual(len(changes["not_reached"]), 2)
+
+    def test_compare_handles_malformed_screen_entries(self):
+        kept = [
+            None,
+            "bad",
+            {"name": "Settings", "path": "home", "signature": None},
+            {"name": "BrokenSig", "path": "home", "signature": [{"nested": 1}, "label:Save", 123]},
+            {"name": "Help"},
+        ]
+        now = [
+            None,
+            42,
+            {"name": "BrokenSig", "path": "home", "signature": ["label:Save"]},
+            {"name": "MissingSig", "path": "home"},
+        ]
+        changes = map_diff.compare(kept, now)
+        self.assertEqual(changes["same"], 1)
+        self.assertEqual([s["name"] for s in changes["new"]], ["MissingSig"])
+        self.assertEqual([s["name"] for s in changes["not_reached"]], ["Settings", "Help"])
+        # Rendered markdown should also succeed cleanly.
+        rendered = map_diff.words(changes)
+        self.assertIn("MissingSig", rendered)
+        self.assertIn("Settings", rendered)
+
+    def test_save_and_compare_write_outputs_atomically(self):
+        base = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, base, True)
+        results_old = robot_map(FakeShop())
+        self.addCleanup(shutil.rmtree, results_old, True)
+        results_new = robot_map(NextVersion())
+        self.addCleanup(shutil.rmtree, results_new, True)
+        kept = base / "traces" / "shop" / "map.json"
+
+        with mock.patch("os.replace", wraps=os.replace) as replace_mock:
+            map_diff.save(results_old, APP, kept)
+            self.assertEqual(replace_mock.call_count, 1)
+            self.assertEqual(Path(replace_mock.call_args[0][1]), kept)
+
+        with mock.patch("os.replace", wraps=os.replace) as replace_mock:
+            with contextlib.redirect_stdout(io.StringIO()):
+                rc = map_diff.main(["compare", str(kept), str(results_new)])
+            self.assertEqual(rc, 0)
+            targets = [Path(call.args[1]) for call in replace_mock.call_args_list]
+            self.assertEqual(targets, [results_new / "changes.json", results_new / "changes.md"])
+
+        self.assertEqual(json.loads(kept.read_text(encoding="utf-8"))["app_id"], APP)
+        self.assertIn("new", json.loads((results_new / "changes.json").read_text(encoding="utf-8")))
+        self.assertIn("# What changed since the kept map", (results_new / "changes.md").read_text(encoding="utf-8"))
+
+    def test_save_and_compare_do_not_follow_symlinks(self):
+        base = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, base, True)
+        outside = base / "outside"
+        outside.mkdir()
+        victim_map = outside / "victim-map.json"
+        victim_json = outside / "victim-changes.json"
+        victim_md = outside / "victim-changes.md"
+        for victim in (victim_map, victim_json, victim_md):
+            victim.write_text("KEEP", encoding="utf-8")
+
+        results_old = robot_map(FakeShop())
+        self.addCleanup(shutil.rmtree, results_old, True)
+        results_new = robot_map(NextVersion())
+        self.addCleanup(shutil.rmtree, results_new, True)
+
+        kept = base / "map.json"
+        changes_json = results_new / "changes.json"
+        changes_md = results_new / "changes.md"
+        try:
+            kept.symlink_to(victim_map)
+            changes_json.symlink_to(victim_json)
+            changes_md.symlink_to(victim_md)
+        except OSError:
+            self.skipTest("symlinks are not permitted in this environment")
+
+        map_diff.save(results_old, APP, kept)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(map_diff.main(["compare", str(kept), str(results_new)]), 0)
+
+        for victim in (victim_map, victim_json, victim_md):
+            self.assertEqual(victim.read_text(encoding="utf-8"), "KEEP")
+        for out_path in (kept, changes_json, changes_md):
+            self.assertFalse(out_path.is_symlink())
+
+    def test_words_sanitizes_multiline_markdown_and_html_injection(self):
+        changes = {
+            "new": [{
+                "name": "Home\n\n<script>alert(1)</script>\n## Fake",
+                "path": "Start > Step\r\n## Injected\n[bad](https://evil.example)",
+            }],
+            "changed": [{
+                "name": "Edit **bold** `code`",
+                "path": "Start > <img src=x onerror=alert(1)>",
+                "added": [
+                    "label:Save\n## Evil <svg/onload=1> *em* `tick` [x](https://evil.example)",
+                    "id:com.app:id/btn\n<script>x</script>",
+                ],
+                "gone": ["raw_ctrl\r\n<b>old</b>"],
+            }],
+            "not_reached": [{
+                "name": "Hidden\n> quote",
+                "path": "Start > *secret*",
+            }],
+            "same": 1,
+        }
+        rendered = map_diff.words(changes)
+
+        for raw_tag in ("<script>", "<img", "<svg", "<b>"):
+            self.assertNotIn(raw_tag, rendered)
+        self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", rendered)
+        self.assertIn("Start > Step", rendered)
+        self.assertIn(r"\[bad\](https://evil.example)", rendered)
+        self.assertIn(r"\*\*bold\*\*", rendered)
+        self.assertIn(r"\`code\`", rendered)
+        self.assertIn(r"\*em\*", rendered)
+        self.assertIn(r"\*secret\*", rendered)
+
+        headings = [line for line in rendered.splitlines() if line.startswith("#")]
+        self.assertEqual(
+            headings,
+            [
+                "# What changed since the kept map",
+                "## New screens",
+                "## Changed screens",
+                "## Not reached this time",
+            ],
+        )
+        blockquotes = [line for line in rendered.splitlines() if line.lstrip().startswith(">")]
+        self.assertEqual(blockquotes, [])
 
 
 if __name__ == "__main__":

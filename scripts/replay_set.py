@@ -76,7 +76,9 @@ def found_how(steps):
     """How many taps of a trace are found by name, by id and by position."""
     counts = {"name": 0, "id": 0, "point": 0}
     for step in steps:
-        action = step.get("action", {})
+        action = step.get("action")
+        if not isinstance(action, dict):
+            continue
         target = action.get("target") if action.get("kind") in ("tapOn", "longPressOn") else None
         if isinstance(target, dict):
             counts["name" if "text" in target else "id" if "id" in target else "point"] += 1
@@ -100,16 +102,22 @@ def replay_trace(trace_path, ecr, env, out, times, closed_group, run):
         trace_id = str(trace["id"])
     except (ValueError, KeyError, TypeError):
         return dict(entry, status="invalid"), ""
-    first = steps[0].get("action", {}) if steps else {}
+    first = steps[0].get("action") if steps else None
+    if not isinstance(first, dict):
+        first = {}
     entry.update(id=trace_id, steps=len(steps), taps=found_how(steps),
                  freshState=first.get("kind") == "launchApp" and first.get("clearState") is True)
     values = typed_texts(trace_path, trace_id, env)
     tools = ecr_replay.tool_env(env, values, out / "replays-debug" / trace_path.stem)
-    tools.pop("REPLAY_PARAMS", None)
     printed = []
+    app_id = str(first.get("appId", ""))
+    # with a fixture (scripts/fixtures.py), the harness clears the app, not the replay
+    played = device_state.keep_state(trace_path, app_id, out) if entry["freshState"] else trace_path
+    if played != trace_path:
+        entry["fixture"] = True
 
     def ecr_command(command, *more, limit=120, group=None):
-        args = ["node", ecr_replay.CLI, command, str(trace_path.resolve()), "--adapter", ecr_replay.ADAPTER, *more]
+        args = ["node", ecr_replay.CLI, command, str(played.resolve()), "--adapter", ecr_replay.ADAPTER, *more]
         if group:
             args = ["sg", group, "-c", shlex.join(args)]
         code, output = run(args, str(ecr), tools, limit)
@@ -118,8 +126,7 @@ def replay_trace(trace_path, ecr, env, out, times, closed_group, run):
 
     if ecr_command("validate") != 0:
         return dict(entry, status="invalid"), "\n".join(printed)
-    app_id = str(first.get("appId", ""))
-    phone = {name: value for name, value in env.items() if not ecr_replay.SECRET.search(name) and name != "REPLAY_PARAMS"}   # for adb
+    phone = {name: value for name, value in env.items() if not ecr_replay.SECRET.search(name)}   # for adb
     replays = []
     # One replay at a time, so that what the phone did can be read after each one (device_state.py)
     for internet, group in [("open", None)] * (times - 1 if closed_group else times) + ([("cut", closed_group)] if closed_group else []):
@@ -153,9 +160,13 @@ def replay_trace(trace_path, ecr, env, out, times, closed_group, run):
     return dict(entry, status="replayed", replays=replays), "\n".join(printed)
 
 
+def _safe_token(value):
+    return re.sub(r"[^\w.-]", "", str(value))[:40]
+
+
 def line_of(entry):
     """One public line for a trace: counts, a hash, words of the trace format. No text of the app."""
-    name = re.sub(r"[^\w.-]", "", str(entry.get("id", ""))) or entry["sha256"][:12]
+    name = re.sub(r"[^\w.-]", "", str(entry.get("id", ""))) or entry.get("sha256", "")[:12] or "unknown"
     if entry["status"] != "replayed":
         return f"{name}: " + {"invalid": "not replayed, Explore-Compile-Replay does not accept the trace",
                               "timeout": "stopped, it took too long", "not_run": "could not run"}[entry["status"]] + " (replays.txt in the results)"
@@ -165,7 +176,23 @@ def line_of(entry):
     as_recorded = sum(1 for r in replays if r["outcome"] == entry.get("recorded"))
     cut = [r for r in replays if r["internet"] == "cut"]
     closed = f", {len(cut)} with the network of the tools closed ({', '.join(LABEL.get(r['outcome'], '?') for r in cut)})" if cut else ", none with the network closed"
-    stops = sorted({f"{d.get('type')} at step {d.get('stepId')}" for r in replays if r["outcome"] == "fail" for d in r["divergences"][:1]})
+    stops = set()
+    for r in replays:
+        if r.get("outcome") != "fail":
+            continue
+        divs = r.get("divergences")
+        if not isinstance(divs, list):
+            continue
+        for d in divs[:1]:
+            if not isinstance(d, dict):
+                continue
+            kind = _safe_token(d.get("type")) if d.get("type") is not None else ""
+            step_id = _safe_token(d.get("stepId")) if d.get("stepId") is not None else ""
+            if kind and step_id:
+                stops.add(f"{kind} at step {step_id}")
+            elif kind:
+                stops.add(kind)
+    stops = sorted(stops)
     where = f"; stops: {', '.join(stops[:4])}" if stops else ""
     seconds = round(statistics.median(r["durationMs"] or 0 for r in replays) / 1000) if replays else 0
     taps = entry["taps"]
@@ -183,15 +210,15 @@ def details_of(entry, most=10):
     """One public line for each replay that does not give what the trace recorded: where it stopped, and what the phone showed then."""
     if entry.get("status") != "replayed":
         return []
-    name = re.sub(r"[^\w.-]", "", str(entry.get("id", ""))) or entry["sha256"][:12]
-    safe = lambda value: re.sub(r"[^\w.-]", "", str(value))[:40]   # noqa: E731
+    name = re.sub(r"[^\w.-]", "", str(entry.get("id", ""))) or entry.get("sha256", "")[:12] or "unknown"
     odd = [r for r in entry["replays"] if r["outcome"] != entry.get("recorded")]
     lines = []
     for r in odd[:most]:
-        first = (r.get("divergences") or [{}])[0]
-        where = f", {safe(first['type'])}" if first.get("type") else ""
-        where += f" at step {safe(first['stepId'])}" if first.get("type") and first.get("stepId") else ""
-        where += f" (oracle {safe(first['oracleId'])})" if first.get("type") and first.get("oracleId") else ""
+        divs = r.get("divergences")
+        first = divs[0] if isinstance(divs, list) and divs and isinstance(divs[0], dict) else {}
+        where = f", {_safe_token(first['type'])}" if first.get("type") else ""
+        where += f" at step {_safe_token(first['stepId'])}" if first.get("type") and first.get("stepId") else ""
+        where += f" (oracle {_safe_token(first['oracleId'])})" if first.get("type") and first.get("oracleId") else ""
         cut = " (network of the tools closed)" if r["internet"] == "cut" else ""
         lines.append(f"{name} replay {r['index']} of {len(entry['replays'])}{cut}: {LABEL.get(r['outcome'], '?')}{where}, "
                      f"after {round((r.get('durationMs') or 0) / 1000)} s; {device_state.words(r.get('device'))}")
@@ -204,11 +231,11 @@ def repair_one(trace_path, ecr, env, out, attempts, run):
     """Proposals of an agent for one trace (scripts/repair.py), with the tools of this file."""
     trace = json.loads(trace_path.read_text(encoding="utf-8"))
     steps = [step for step in trace["steps"] if isinstance(step, dict)]
-    app_id = str(steps[0].get("action", {}).get("appId", "")) if steps else ""
+    first = steps[0].get("action") if steps else None
+    app_id = str(first.get("appId", "")) if isinstance(first, dict) else ""
     values = typed_texts(trace_path, str(trace["id"]), env)
     tools = ecr_replay.tool_env(env, values, out / "replays-debug" / f"{trace_path.stem}-repair")
-    tools.pop("REPLAY_PARAMS", None)
-    phone = {name: value for name, value in env.items() if not ecr_replay.SECRET.search(name) and name != "REPLAY_PARAMS"}
+    phone = {name: value for name, value in env.items() if not ecr_replay.SECRET.search(name)}
     agent = {name: value for name, value in env.items() if name != "REPLAY_PARAMS"}   # the agent sees no typed text
 
     def fresh_start():
@@ -244,9 +271,16 @@ def main(argv=None, run=ecr_replay.run_tool):
     args = parser.parse_args(argv)
 
     persona = re.sub(r"[^\w.-]", "", args.persona)
+    if persona in ("", ".", ".."):
+        persona = ""
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    traces = sorted((Path(args.folder) / persona).glob("*.trace.json")) if persona else []
+    folder_root = Path(args.folder).resolve()
+    persona_dir = (folder_root / persona).resolve() if persona else None
+    if persona_dir is not None and (persona_dir == folder_root or not persona_dir.is_relative_to(folder_root)):
+        persona = ""
+        persona_dir = None
+    traces = sorted(persona_dir.glob("*.trace.json")) if persona_dir else []
     if not traces:
         print(f"replays: no trace for {persona or 'this persona'} in the folder, nothing replayed")
         return 0
@@ -269,7 +303,11 @@ def main(argv=None, run=ecr_replay.run_tool):
         try:
             entry, said = replay_trace(trace_path, Path(args.ecr), env, out, times, closed_group, run)
         except (OSError, ValueError, AttributeError, TypeError) as error:
-            entry, said = {"file": str(trace_path), "sha256": sha256(trace_path), "status": "not_run"}, f"{type(error).__name__}: {error}\n"
+            try:
+                digest = sha256(trace_path)
+            except OSError:
+                digest = ""
+            entry, said = {"file": str(trace_path), "sha256": digest, "status": "not_run"}, f"{type(error).__name__}: {error}\n"
         result["traces"].append(entry)
         printed.append(said)
         print(f"replays: {line_of(entry)}")

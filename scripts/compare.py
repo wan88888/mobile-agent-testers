@@ -11,7 +11,7 @@ import sys
 from collections import defaultdict
 from statistics import median
 
-from summarize import AREAS, GOALS, ORDER, cell, number, per_persona, personas_by_id, phone
+from summarize import AREAS, GOALS, ORDER, cell, number, per_persona, personas_by_id, phone, text
 
 SEVERITIES = ("blocker", "major", "minor", "cosmetic")
 
@@ -20,12 +20,13 @@ def load(run_dir):
     """persona -> score, goal reached, actions, issues and improvement areas of one run."""
     run = {}
     for persona, data in per_persona(run_dir):
-        goal = str(data.get("goal_reached") or "").strip().lower()
-        issues = [{"severity": str(i.get("severity") or "?").strip().lower(),
-                   "title": str(i.get("title") or "?").strip()}
-                  for i in data.get("issues") or [] if isinstance(i, dict)]
-        areas = [str(i.get("area") or "").strip().lower()
-                 for i in data.get("improvements") or [] if isinstance(i, dict) and i.get("title")]
+        goal = text(data.get("goal_reached")).lower()
+        found = data.get("issues")
+        issues = [{"severity": text(i.get("severity"), "?").lower(), "title": text(i.get("title"), "?")}
+                  for i in (found if isinstance(found, list) else []) if isinstance(i, dict)]
+        suggested = data.get("improvements")
+        areas = [text(i.get("area")).lower()
+                 for i in (suggested if isinstance(suggested, list) else []) if isinstance(i, dict) and i.get("title")]
         run[persona] = {"score": number(data.get("score")), "actions": number(data.get("actions")),
                         "goal": goal if goal in GOALS else "", "issues": issues,
                         "areas": [a if a in AREAS else "other" for a in areas]}
@@ -104,26 +105,28 @@ def render(a, b, names=("A", "B"), dirs=("", "")):
         lines += ["", f"## Issues seen only on {name}", ""]
         if not found:
             lines.append("None.")
-        lines += [f"- {f['sev']}: {cell(f['title'])} ({', '.join(sorted(f['personas']))})" for f in found[:20]]
+        lines += [f"- {cell(f['sev'])}: {cell(f['title'])} ({', '.join(sorted(f['personas']))})" for f in found[:20]]
         if len(found) > 20:
             lines.append(f"- and {len(found) - 20} more")
     lines += ["", "The same bug described in other words appears on both lists: read them side by side."]
 
-    areas = {name: defaultdict(int) for name in names}
-    for name, run in zip(names, (a, b)):
+    areas_a, areas_b = defaultdict(int), defaultdict(int)
+    for counts, run in ((areas_a, a), (areas_b, b)):
         for p in run.values():
             for area in p["areas"]:
-                areas[name][area] += 1
-    if any(areas[n] for n in names):
+                counts[area] += 1
+    if areas_a or areas_b:
         lines += ["", "## Improvements suggested, by area", "", f"| Area | {na} | {nb} |", "|---|---|---|"]
-        for area in sorted(set(areas[na]) | set(areas[nb]), key=lambda k: (-(areas[na][k] + areas[nb][k]), k)):
-            lines.append(f"| {area} | {areas[na][area]} | {areas[nb][area]} |")
+        for area in sorted(set(areas_a) | set(areas_b), key=lambda k: (-(areas_a[k] + areas_b[k]), k)):
+            lines.append(f"| {area} | {areas_a[area]} | {areas_b[area]} |")
     return "\n".join(lines) + "\n"
 
 
 def main():
     if len(sys.argv) not in (3, 5):
         sys.exit(__doc__)
+    if hasattr(sys.stdout, "reconfigure"):   # Windows writes cp1252 by default: titles in Arabic, Turkish... need UTF-8
+        sys.stdout.reconfigure(encoding="utf-8")
     names = tuple(sys.argv[3:5]) or ("A", "B")
     print(render(load(sys.argv[1]), load(sys.argv[2]), names, tuple(sys.argv[1:3])), end="")
 

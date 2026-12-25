@@ -57,10 +57,10 @@ on:
         description: "Bug to reproduce instead of exploring: an issue (owner/repo#123 or its URL) or the steps as text. Agents follow it: read it first"
         default: ""
       model:
-        description: "Claude model or provider model ID. Leave sonnet for a named provider’s default vision model."
+        description: "Claude model, vision model ID (sonnet selects the preset default), codex[:model], gemini[:model] or opencode:<provider>/<model>."
         default: sonnet
       llm_base_url:
-        description: "Provider name (openai/chatgpt, deepseek, gemini, kimi, kimi-cn, agnes), openai+https://host/v1 or Anthropic-compatible URL. Empty uses Claude. See docs/cheaper-models.md for secrets."
+        description: "Provider (openai/chatgpt, deepseek, gemini, kimi, kimi-cn, agnes), openai+https://host/v1, Anthropic-compatible URL, or Responses URL for codex:<model>. See docs/cheaper-models.md."
         default: ""
       block_hosts:
         description: Hosts the app must not reach during tests (analytics, ads), space-separated
@@ -117,6 +117,15 @@ jobs:
           TEMPLATE_KEY=3852fd09efc2d4fca26e8154e0595b241b82b850ddcc78bbee2961b03fb3a551
           KEY=$(sha256sum results_public.pem | cut -d' ' -f1)
           [ "$KEY" != "$TEMPLATE_KEY" ] || [ "$GITHUB_REPOSITORY" = pierridotite/mobile-agent-testers ] || { echo "::error::results_public.pem is still the template's key: run ./setup.sh, which creates your key and commits it"; exit 1; }
+      # Before any build: a typing error in FAIL_ON or fixtures/ must not cost a run
+      - name: Check FAIL_ON and fixtures/
+        env:
+          FAIL_ON: "${{ vars.FAIL_ON }}"
+          SETUP_BRIEF: "${{ vars.SETUP_BRIEF }}"
+        run: |
+          python3 scripts/run_facts.py --check "$FAIL_ON"
+          python3 scripts/fixtures.py check
+          python3 scripts/fixtures.py setup-brief --brief "$SETUP_BRIEF" >/dev/null
       - id: m
         env:
           A: ${{ inputs.android_personas }}
@@ -141,6 +150,8 @@ jobs:
           LLM_BASE_URL: ${{ inputs.llm_base_url }}
           MODEL: ${{ inputs.model }}
           LLM_API_KEY: ${{ steps.provider.outputs.llm_secret != '' && secrets[steps.provider.outputs.llm_secret] || '' }}
+          OPENAI_API_KEY: ${{ steps.provider.outputs.protocol == 'codex' && inputs.llm_base_url == '' && secrets.OPENAI_API_KEY || '' }}
+          GEMINI_API_KEY: ${{ steps.provider.outputs.protocol == 'gemini' && secrets.GEMINI_API_KEY || '' }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ steps.provider.outputs.protocol == 'claude' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
           ANTHROPIC_API_KEY: ${{ steps.provider.outputs.protocol == 'claude' && secrets.ANTHROPIC_API_KEY || '' }}
         run: python3 scripts/llm_provider.py --check
@@ -281,8 +292,26 @@ jobs:
         env: { ARTIFACT_PASSPHRASE: "${{ secrets.ARTIFACT_PASSPHRASE }}" }
         run: openssl enc -d -aes-256-cbc -pbkdf2 -in app.apk.enc -out app.apk -pass env:ARTIFACT_PASSPHRASE
       - run: pip install -q pillow
-      - if: needs.plan.outputs.android_agent == '1' && needs.plan.outputs.protocol != 'chat'
+      - if: needs.plan.outputs.android_agent == '1' && (needs.plan.outputs.protocol == 'claude' || needs.plan.outputs.protocol == 'anthropic')
         run: npm install -g --silent @anthropic-ai/claude-code
+      - name: Codex CLI (model codex:<model>)
+        if: startsWith(inputs.model, 'codex') && needs.plan.outputs.protocol == 'codex' && needs.plan.outputs.android_agent == '1'
+        run: npm install -g --silent @openai/codex@0.174.0   # pinned: permission profiles are in beta
+      - name: Gemini CLI (model gemini:<model>)
+        if: startsWith(inputs.model, 'gemini') && needs.plan.outputs.protocol == 'gemini' && needs.plan.outputs.android_agent == '1'
+        run: npm install -g --silent @google/gemini-cli@0.74.1   # the version tested with scripts/gemini_agent.py
+      - name: OpenCode (model opencode:<provider>/<model>)
+        if: startsWith(inputs.model, 'opencode') && needs.plan.outputs.protocol == 'opencode' && needs.plan.outputs.android_agent == '1'
+        # pinned and checked: the permission rules of scripts/opencode_agent.py use OpenCode 2's format,
+        # and npm's opencode-ai package is still on 1.x
+        env:
+          OPENCODE_VERSION: 2.6.4
+          OPENCODE_SHA256: df2551f1e95cb7f2a2582643303693faf09d0cda16689d5f9f7b1ff380bdd170
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/opencode.tar.gz" "https://github.com/anomalyco/opencode/releases/download/v$OPENCODE_VERSION/opencode-linux-x64.tar.gz"
+          echo "$OPENCODE_SHA256  $RUNNER_TEMP/opencode.tar.gz" | sha256sum -c --quiet -
+          mkdir -p "$RUNNER_TEMP/opencode" && tar -xzf "$RUNNER_TEMP/opencode.tar.gz" -C "$RUNNER_TEMP/opencode" opencode
+          echo "$RUNNER_TEMP/opencode" >> "$GITHUB_PATH"
 
       # The emulator resolves DNS through the host (-dns-server 127.0.0.1):
       # dnsmasq answers 0.0.0.0 for blocked hosts, iptables drops their real IPs.
@@ -349,6 +378,7 @@ jobs:
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ needs.plan.outputs.android_agent == '1' && needs.plan.outputs.protocol == 'claude' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
           ANTHROPIC_API_KEY: ${{ needs.plan.outputs.android_agent == '1' && needs.plan.outputs.protocol == 'claude' && secrets.ANTHROPIC_API_KEY || '' }}
+          OPENAI_API_KEY: ${{ startsWith(inputs.model, 'codex') && needs.plan.outputs.protocol == 'codex' && inputs.llm_base_url == '' && needs.plan.outputs.android_agent == '1' && secrets.OPENAI_API_KEY || '' }}
           PERSONA: ${{ matrix.persona }}
           DEVICE: ${{ matrix.device }}
           FONT_SCALE: ${{ matrix.font_scale }}
@@ -363,7 +393,15 @@ jobs:
           MODEL: ${{ inputs.model }}
           LLM_BASE_URL: ${{ inputs.llm_base_url }}
           LLM_API_KEY: ${{ needs.plan.outputs.android_agent == '1' && needs.plan.outputs.llm_secret != '' && secrets[needs.plan.outputs.llm_secret] || '' }}
+          GEMINI_API_KEY: ${{ startsWith(inputs.model, 'gemini') && needs.plan.outputs.protocol == 'gemini' && inputs.llm_base_url == '' && needs.plan.outputs.android_agent == '1' && secrets.GEMINI_API_KEY || '' }}
           BLOCK_HOSTS: ${{ inputs.block_hosts }}
+          # Repository variables, all optional (docs/ci.md): spending limit, loop limit, what turns the run red
+          MAX_BUDGET_USD: ${{ vars.MAX_BUDGET_USD }}
+          LOOP_LIMIT: ${{ vars.LOOP_LIMIT }}
+          FAIL_ON: ${{ vars.FAIL_ON }}
+          SETUP_BRIEF: ${{ vars.SETUP_BRIEF }}
+          START_AT: ${{ vars.START_AT }}
+          TEST_ACCOUNT: ${{ needs.plan.outputs.protocol != 'chat' && inputs.replay_traces == '' && secrets.TEST_ACCOUNT || '' }}
           RECORD_VIDEO: ${{ inputs.record_video }}
           REPLAY_PATH: ${{ inputs.replay_path }}
           MAP: ${{ inputs.map }}
@@ -425,10 +463,27 @@ jobs:
         run: sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
       - name: Tools (AXe, Pillow)
         run: |
-          brew install -q cameroncooke/axe/axe
+          bash scripts/ios/install_axe.sh
           python3 -m pip install -q --break-system-packages pillow
-      - if: needs.plan.outputs.protocol != 'chat'
+      - if: (needs.plan.outputs.protocol == 'claude' || needs.plan.outputs.protocol == 'anthropic')
         run: npm install -g --silent @anthropic-ai/claude-code
+      - name: Codex CLI (model codex:<model>)
+        if: startsWith(inputs.model, 'codex') && needs.plan.outputs.protocol == 'codex'
+        run: npm install -g --silent @openai/codex@0.174.0   # the version tested with scripts/codex_agent.py
+      - name: Gemini CLI (model gemini:<model>)
+        if: startsWith(inputs.model, 'gemini') && needs.plan.outputs.protocol == 'gemini'
+        run: npm install -g --silent @google/gemini-cli@0.74.1   # the version tested with scripts/gemini_agent.py
+      - name: OpenCode (model opencode:<provider>/<model>)
+        if: startsWith(inputs.model, 'opencode') && needs.plan.outputs.protocol == 'opencode'
+        # the same pinned version as the Android job, in its build for Apple silicon (macos-15 runners)
+        env:
+          OPENCODE_VERSION: 2.6.4
+          OPENCODE_SHA256: 48cf893a28a3df18c03a541a2174dfe35fd0cdb316ceb841544500bcfaafc197
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/opencode.zip" "https://github.com/anomalyco/opencode/releases/download/v$OPENCODE_VERSION/opencode-darwin-arm64.zip"
+          echo "$OPENCODE_SHA256  $RUNNER_TEMP/opencode.zip" | shasum -a 256 -c -
+          mkdir -p "$RUNNER_TEMP/opencode" && unzip -q -o "$RUNNER_TEMP/opencode.zip" opencode -d "$RUNNER_TEMP/opencode"
+          echo "$RUNNER_TEMP/opencode" >> "$GITHUB_PATH"
 
       # The simulator uses the Mac's network: /etc/hosts + pf block the hosts.
       - name: Block analytics and ad hosts
@@ -479,6 +534,8 @@ jobs:
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ needs.plan.outputs.protocol == 'claude' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
           ANTHROPIC_API_KEY: ${{ needs.plan.outputs.protocol == 'claude' && secrets.ANTHROPIC_API_KEY || '' }}
+          OPENAI_API_KEY: ${{ startsWith(inputs.model, 'codex') && needs.plan.outputs.protocol == 'codex' && inputs.llm_base_url == '' && secrets.OPENAI_API_KEY || '' }}
+          GEMINI_API_KEY: ${{ startsWith(inputs.model, 'gemini') && needs.plan.outputs.protocol == 'gemini' && inputs.llm_base_url == '' && secrets.GEMINI_API_KEY || '' }}
           PERSONA: ${{ matrix.persona }}
           TEXT_SIZE: ${{ matrix.text_size }}
           THEME: ${{ matrix.theme }}
@@ -493,6 +550,13 @@ jobs:
           LLM_BASE_URL: ${{ inputs.llm_base_url }}
           LLM_API_KEY: ${{ needs.plan.outputs.llm_secret != '' && secrets[needs.plan.outputs.llm_secret] || '' }}
           BLOCK_HOSTS: ${{ inputs.block_hosts }}
+          # Repository variables, all optional (docs/ci.md): spending limit, loop limit, what turns the run red
+          MAX_BUDGET_USD: ${{ vars.MAX_BUDGET_USD }}
+          LOOP_LIMIT: ${{ vars.LOOP_LIMIT }}
+          FAIL_ON: ${{ vars.FAIL_ON }}
+          SETUP_BRIEF: ${{ vars.SETUP_BRIEF }}
+          START_AT: ${{ vars.START_AT }}
+          TEST_ACCOUNT: ${{ needs.plan.outputs.protocol != 'chat' && secrets.TEST_ACCOUNT || '' }}
           RECORD_VIDEO: ${{ inputs.record_video }}
         run: bash scripts/ios/run_agent.sh
 
@@ -537,8 +601,25 @@ jobs:
           PY
           )
           python3 -m playwright install --with-deps "$ENGINE" > /dev/null
-      - if: needs.plan.outputs.protocol != 'chat'
+      - if: (needs.plan.outputs.protocol == 'claude' || needs.plan.outputs.protocol == 'anthropic')
         run: npm install -g --silent @anthropic-ai/claude-code
+      - name: Codex CLI (model codex:<model>)
+        if: startsWith(inputs.model, 'codex') && needs.plan.outputs.protocol == 'codex'
+        run: npm install -g --silent @openai/codex@0.174.0   # the version tested with scripts/codex_agent.py
+      - name: Gemini CLI (model gemini:<model>)
+        if: startsWith(inputs.model, 'gemini') && needs.plan.outputs.protocol == 'gemini'
+        run: npm install -g --silent @google/gemini-cli@0.74.1   # the version tested with scripts/gemini_agent.py
+      - name: OpenCode (model opencode:<provider>/<model>)
+        if: startsWith(inputs.model, 'opencode') && needs.plan.outputs.protocol == 'opencode'
+        # the same pinned version and build as the Android job
+        env:
+          OPENCODE_VERSION: 2.6.4
+          OPENCODE_SHA256: df2551f1e95cb7f2a2582643303693faf09d0cda16689d5f9f7b1ff380bdd170
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/opencode.tar.gz" "https://github.com/anomalyco/opencode/releases/download/v$OPENCODE_VERSION/opencode-linux-x64.tar.gz"
+          echo "$OPENCODE_SHA256  $RUNNER_TEMP/opencode.tar.gz" | sha256sum -c --quiet -
+          mkdir -p "$RUNNER_TEMP/opencode" && tar -xzf "$RUNNER_TEMP/opencode.tar.gz" -C "$RUNNER_TEMP/opencode" opencode
+          echo "$RUNNER_TEMP/opencode" >> "$GITHUB_PATH"
 
       # The browser also blocks these hosts itself (scripts/web/browser.py), but its routes miss the
       # target of a redirect: /etc/hosts and the firewall close that gap, like on the other runners.
@@ -564,6 +645,8 @@ jobs:
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ needs.plan.outputs.protocol == 'claude' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
           ANTHROPIC_API_KEY: ${{ needs.plan.outputs.protocol == 'claude' && secrets.ANTHROPIC_API_KEY || '' }}
+          OPENAI_API_KEY: ${{ startsWith(inputs.model, 'codex') && needs.plan.outputs.protocol == 'codex' && inputs.llm_base_url == '' && secrets.OPENAI_API_KEY || '' }}
+          GEMINI_API_KEY: ${{ startsWith(inputs.model, 'gemini') && needs.plan.outputs.protocol == 'gemini' && inputs.llm_base_url == '' && secrets.GEMINI_API_KEY || '' }}
           PERSONA: ${{ matrix.persona }}
           DEVICE: ${{ matrix.device }}
           WEB_DEVICE: ${{ matrix.emulate }}
@@ -580,6 +663,11 @@ jobs:
           LLM_BASE_URL: ${{ inputs.llm_base_url }}
           LLM_API_KEY: ${{ needs.plan.outputs.llm_secret != '' && secrets[needs.plan.outputs.llm_secret] || '' }}
           BLOCK_HOSTS: ${{ inputs.block_hosts }}
+          # Repository variables, all optional (docs/ci.md): spending limit, loop limit, what turns the run red
+          MAX_BUDGET_USD: ${{ vars.MAX_BUDGET_USD }}
+          LOOP_LIMIT: ${{ vars.LOOP_LIMIT }}
+          FAIL_ON: ${{ vars.FAIL_ON }}
+          TEST_ACCOUNT: ${{ needs.plan.outputs.protocol != 'chat' && secrets.TEST_ACCOUNT || '' }}
           RECORD_VIDEO: ${{ inputs.record_video }}
         run: bash scripts/web/run_agent.sh
 

@@ -13,16 +13,23 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import a11y
 import color_filter
+import progress
 
 KINDS = ("field", "button", "text")
+
+
+def _one_line(text):
+    return " ".join(str(text).split())
 
 
 def lines(state, png):
     """What the agent reads after the screenshot, from the browser's answer."""
     w, h = state["w"], state["h"]
+    url = _one_line(state["url"])
+    title = _one_line(state["title"])[:70]
     out = [
         f"screenshot: {png} ({w}x{h} CSS px; positions on the image = positions to tap)",
-        f'page: {state["url"]} "{state["title"][:70]}"',
+        f'page: {url} "{title}"',
     ]
     if state["max"]:
         out.append(f"scrolled {state['scroll']} of {state['max']} px ({round(100 * state['scroll'] / state['max'])}%)")
@@ -43,12 +50,15 @@ def lines(state, png):
         if line not in seen:  # nested elements often read the same
             seen.add(line)
             out.append(line)
-    check = a11y.web(state["elements"], w, h)
-    if check:
-        out.append(check)
+    try:
+        check = a11y.web(state["elements"], w, h)
+        if check:
+            out.append(check)
+    except Exception:  # the check must never break seeing the screen
+        pass
     if state.get("events"):
         out.append("SINCE THE LAST SCREENSHOT:")
-        out.extend("  " + e for e in state["events"])
+        out.extend("  " + _one_line(e) for e in state["events"])
     return out
 
 
@@ -56,6 +66,10 @@ if __name__ == "__main__":
     from browser import call
 
     out_dir, nn = Path(sys.argv[1]), sys.argv[2]
+    stop = progress.stopped()
+    if stop:
+        print(stop)
+        raise SystemExit(0)
     out_dir.mkdir(parents=True, exist_ok=True)
     png = out_dir / f"{nn}.png"
     state = call("screen", str(png.resolve()))
@@ -66,4 +80,11 @@ if __name__ == "__main__":
 
         with Image.open(png) as raw_img:
             color_filter.apply(raw_img.convert("RGB")).save(png)
-    print("\n".join(lines(state, png)))
+    said = lines(state, png)
+    print("\n".join(said))
+    # the address, the scroll and the elements: a page error since the last look is not another screen
+    shown = [f"{e['kind']} {e['name']} {e['value']} {round(e['x'])} {round(e['y'])}" for e in state["elements"]]
+    names = dict.fromkeys(t for e in state["elements"] for t in (e["name"], e["value"]) if t)
+    warning = progress.note(nn, [state["url"], state["scroll"], *shown], names, next((x for x in said if x.startswith("accessibility check")), None))
+    if warning:
+        print(warning)

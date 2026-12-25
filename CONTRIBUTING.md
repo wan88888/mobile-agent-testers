@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for helping. Open an issue before you start, to say what you want to build: two people won't work on the same thing, and we can agree on the shape before you write code. Small pull requests get merged faster than big ones.
+Thanks for helping. Read [docs/scope.md](docs/scope.md) first: it says what the project does not do, so a pull request outside it will be closed. Open an issue before you start, to say what you want to build: two people won't work on the same thing, and we can agree on the shape before you write code. Small pull requests get merged faster than big ones.
 
 ## Before you open a pull request
 
@@ -8,15 +8,18 @@ Thanks for helping. Open an issue before you start, to say what you want to buil
 - Scripts run on GitHub's macOS runners too: keep them working with the bash 3.2 of macOS (no `mapfile`, expand empty arrays as `${ARR[@]+"${ARR[@]}"}`) and with Python 3.9.
 - The logs of a public repo are public. Never print a report, a screenshot path with user data, a key or a secret value: print counts and statuses only, like [scripts/build/args.sh](scripts/build/args.sh) and [scripts/agent_status.py](scripts/agent_status.py) do.
 - [skills/mobile-agent-testers/SKILL.md](skills/mobile-agent-testers/SKILL.md) and [plugins/mobile-agent-testers/skills/setup/SKILL.md](plugins/mobile-agent-testers/skills/setup/SKILL.md) must stay identical (a test checks it).
+- A security fix: report it privately first ([SECURITY.md](SECURITY.md)), then open the pull request once we agree on it.
+- [.github/workflows/agent-testers.yml](.github/workflows/agent-testers.yml) has 25 inputs, GitHub's maximum: a pull request that adds one breaks every run, and the tests do not catch it. Fold the new setting into an existing input instead.
+- What the tests cover, by area: [docs/self-tests.md](docs/self-tests.md). A fix to untrusted files, secrets or the agents' tools needs a test there.
 - Say how you tested. If you ran it on real emulators or simulators, a link to the run helps.
 
-The README exists in seven languages (translations in [i18n/](i18n/)). Change the English one; the translations can follow in the same pull request or a later one.
+The README exists in 14 languages (translations in [i18n/](i18n/)). Change the English one; the translations can follow in the same pull request or a later one.
 
 ## Ideas, and where each one starts
 
 ### Other agent CLIs (OpenCode, Codex CLI, Gemini CLI, Goose...)
 
-The agent is one command per platform: the `claude -p` call in [scripts/ios/run_agent.sh](scripts/ios/run_agent.sh) and [scripts/android/run_agent.sh](scripts/android/run_agent.sh). Everything else is plain: the tools are scripts (`screen.py`, `gesture.sh` or `adb`, `type.py`) and the mission is a Markdown brief ([AGENT_BRIEF.md](AGENT_BRIEF.md), or a file of [briefs/](briefs/)).
+The agent is one command per platform: the `claude -p` call in [scripts/ios/run_agent.sh](scripts/ios/run_agent.sh) and [scripts/android/run_agent.sh](scripts/android/run_agent.sh). Everything else is plain: the tools are scripts (`screen.py`, `gesture.sh` or `adb`, `type.py`) and the mission is a Markdown brief ([AGENT_BRIEF.md](AGENT_BRIEF.md), or a file of [briefs/](briefs/)). The agent's own instructions are [SYSTEM_PROMPT.md](SYSTEM_PROMPT.md), passed with `--system-prompt`: it replaces Claude Code's default one, which is written for coding work, so keep it short (it is sent on every turn) and leave the mission in the brief.
 
 A good shape: an `agent` input in [.github/workflows/agent-testers.yml](.github/workflows/agent-testers.yml) (default: Claude Code), and one sourced script that builds the command for each CLI, next to [scripts/llm_env.sh](scripts/llm_env.sh).
 

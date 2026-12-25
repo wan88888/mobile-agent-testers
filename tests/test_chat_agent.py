@@ -65,11 +65,37 @@ class Providers(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "GEMINI_API_KEY"):
             agent.Chat({"LLM_BASE_URL": "gemini", "OPENAI_API_KEY": "wrong", "LLM_API_KEY": "other"})
 
+    def test_cli_and_vision_routes_agree_with_the_runner(self):
+        for selector, model, protocol, key in (
+            ("", "codex", "codex", "OPENAI_API_KEY"),
+            ("https://example.org/v1", "codex:deployment", "codex", "LLM_API_KEY"),
+            ("", "gemini:vision", "gemini", "GEMINI_API_KEY"),
+            ("", "opencode:provider/vision", "opencode", "LLM_API_KEY"),
+            ("gemini", "gemini-vision", "chat", "LLM_API_KEY"),
+            ("openai+https://api.deepseek.com", "deepseek-flash", "chat", "LLM_API_KEY"),
+        ):
+            with self.subTest(selector=selector, model=model):
+                env = dict(PATH=os.environ["PATH"], MODEL=model, LLM_BASE_URL=selector, GITHUB_ACTIONS="true")
+                provider = llm_provider.configured(env)
+                self.assertEqual(provider.protocol, protocol)
+                with self.assertRaises(ValueError):
+                    llm_provider.preflight(provider, env)
+                env[key] = "fake"
+                llm_provider.preflight(provider, env)
+                script = 'source scripts/llm_env.sh || exit 1; echo "$AGENT_CLI"'
+                result = subprocess.check_output(["bash", "-uc", script], cwd=ROOT, env=env, text=True)
+                self.assertEqual(result.splitlines()[-1], protocol)
+
     def test_workflow_routes_only_selected_key(self):
         workflow = (ROOT / ".github/workflows/agent-testers.yml").read_text()
         self.assertEqual(workflow.count("secrets[needs.plan.outputs.llm_secret]"), 3)
         self.assertEqual(workflow.count("protocol == 'claude' && secrets.ANTHROPIC_API_KEY"), 4)
-        self.assertEqual(workflow.count("android_agent == '1' && needs.plan.outputs."), 4)
+        android = workflow.split("\n  android:", 1)[1].split("\n  ios:", 1)[0]
+        keys = [line for line in android.splitlines() if "secrets." in line or "secrets[" in line]
+        agent_keys = [line for line in keys if "API_KEY:" in line or "CLAUDE_CODE_OAUTH_TOKEN:" in line]
+        self.assertEqual(len(agent_keys), 5)
+        for line in agent_keys:
+            self.assertIn("android_agent == '1'", line)
         self.assertLess(workflow.index("llm_provider.py --check"), workflow.index("  build-android:"))
 
 

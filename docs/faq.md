@@ -1,6 +1,6 @@
 # FAQ
 
-English · [简体中文](../i18n/zh-CN/docs/faq.md) · [日本語](../i18n/ja/docs/faq.md) · [Español](../i18n/es/docs/faq.md) · [Português](../i18n/pt-BR/docs/faq.md) · [Tiếng Việt](../i18n/vi/docs/faq.md) · [Türkçe](../i18n/tr/docs/faq.md) · [Deutsch](../i18n/de/docs/faq.md) · [हिन्दी](../i18n/hi/docs/faq.md) · [한국어](../i18n/ko/docs/faq.md) · [العربية](../i18n/ar/docs/faq.md) · [Русский](../i18n/ru/docs/faq.md) · [Bahasa Indonesia](../i18n/id/docs/faq.md) · [Italiano](../i18n/it/docs/faq.md)
+English · [简体中文](../i18n/zh-CN/docs/faq.md) · [日本語](../i18n/ja/docs/faq.md) · [Español](../i18n/es/docs/faq.md) · [Português](../i18n/pt-BR/docs/faq.md) · [Tiếng Việt](../i18n/vi/docs/faq.md) · [Türkçe](../i18n/tr/docs/faq.md) · [Deutsch](../i18n/de/docs/faq.md) · [हिन्दी](../i18n/hi/docs/faq.md) · [한국어](../i18n/ko/docs/faq.md) · [العربية](../i18n/ar/docs/faq.md) · [Русский](../i18n/ru/docs/faq.md) · [Bahasa Indonesia](../i18n/id/docs/faq.md) · [Italiano](../i18n/it/docs/faq.md) · [Svenska](../i18n/sv/docs/faq.md) · [Polski](../i18n/pl/docs/faq.md) · [Shqip](../i18n/sq/docs/faq.md) · [繁體中文](../i18n/zh-TW/docs/faq.md) · [मराठी](../i18n/mr/docs/faq.md)
 
 ## Do 20 agents just find the same bug 20 times?
 
@@ -53,7 +53,7 @@ It sometimes misreads a screen: 3 of LocalSend's 20 agents flagged the Simulator
 - **Accessibility check** on every screen: controls with no name and touch targets under 48 dp (Android) or 44 pt (iOS), for the agent to confirm on the screenshot.
 - **Encrypted results**: public repo logs are public, so everything is encrypted with your key.
 - **Analytics blocked** inside the phones, so tests never touch your real stats.
-- **One summary** on your machine. With `SUMMARY_GROUPING=1`, Claude groups the reports that describe the same bug (one call on your Claude login), so you see how many personas hit each one and which personas found which kind of issue. With `SUMMARY_WEBHOOK_URL` set, a short version also goes to your Slack or Discord webhook, from your machine only.
+- **One summary** on your machine. Reports that say the same thing are merged with no model, and each issue shows what backs it ([docs/triage.md](triage.md)). With `SUMMARY_GROUPING=1`, Claude groups the reports that describe the same bug (one call on your Claude login), so you see how many personas hit each one and which personas found which kind of issue. With `SUMMARY_WEBHOOK_URL` set, a short version also goes to your Slack or Discord webhook, from your machine only.
 - **Draft issues** on your machine: `python3 scripts/draft_issues.py runs/<id>` previews one GitHub issue per finding from `SUMMARY.md`, and `--create --repo OWNER/REPO` opens the ones you confirm with `gh`.
 - **Tests** on every push, offline and with no phone: accessibility check, persona matrix, summary, encrypted results ([tests/](../tests/)).
 

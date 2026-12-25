@@ -25,8 +25,12 @@ Android only for now.
 import argparse
 import datetime
 import json
+import os
 import re
+import shlex
+import stat
 import sys
+import tempfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -50,12 +54,25 @@ def parse_xml_bytes(data):
 
 
 def parse_screen_xml(path):
-    """Parse a saved screen-tree XML file, refusing DOCTYPE/ENTITY declarations and oversized files."""
+    """Parse a saved screen-tree XML file, refusing symlinks, non-regular files, DOCTYPE/ENTITY declarations, and oversized files."""
     try:
         xml_path = Path(path)
-        if xml_path.stat().st_size > MAX_XML:
+        st = xml_path.lstat()
+        if not stat.S_ISREG(st.st_mode) or st.st_size > MAX_XML:
             return None
-        return parse_xml_bytes(xml_path.read_bytes())
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+        fd = os.open(xml_path, flags)
+        try:
+            fst = os.fstat(fd)
+            if not stat.S_ISREG(fst.st_mode) or fst.st_size > MAX_XML:
+                return None
+            with os.fdopen(fd, "rb") as handle:
+                fd = None
+                data = handle.read(MAX_XML + 1)
+        finally:
+            if fd is not None:
+                os.close(fd)
+        return parse_xml_bytes(data)
     except OSError:
         return None
 
@@ -218,11 +235,14 @@ def ends_of(direction, x1, y1, x2, y2, width, height):
 
 COMMANDS = {"tap", "swipe", "text", "keyevent", "draganddrop", "press", "roll", "motionevent", "keycombination"}
 SOURCES = {"touchscreen", "keyboard", "mouse", "touchpad", "stylus", "dpad", "gamepad", "trackball", "joystick", "touchnavigation"}
+INPUT_TEXT = re.compile(r"^\s*input\s+(?:(?:%s|-d\s+\S+)\s+)*text\s+(.*)$" % "|".join(sorted(SOURCES)), re.S)
 
 
 def input_args(fields):
     """['shell', 'input', 'tap', '1', '2'] or ['shell', 'input tap 1 2'] -> ['tap', '1', '2'].
     A source before the command (`input touchscreen tap`) and a display (`-d 0`) are dropped."""
+    if fields[:1] != ["shell"]:
+        return []
     words = " ".join(fields[1:]).split()
     if words[:1] != ["input"]:
         return []
@@ -252,12 +272,20 @@ def launch_of(fields, app_id):
 
 def text_typed_with_adb(fields):
     """The text of `adb shell input text ...`, as the phone got it: %s is a space, quotes and backslashes are the shell's."""
+    if fields[:1] != ["shell"]:
+        return ""
     raw = " ".join(fields[1:])
-    found = re.search(r"\binput\s+(?:(?:%s)\s+)?text\s+(.*)$" % "|".join(sorted(SOURCES)), raw, re.S)
+    found = INPUT_TEXT.match(raw)
     text = found.group(1).strip() if found else ""
-    if len(text) >= 2 and text[0] == text[-1] and text[0] in "'\"":
-        text = text[1:-1]
-    return re.sub(r"\\(.)", r"\1", text).replace("%s", " ")
+    if not text:
+        return ""
+    try:
+        unquoted = " ".join(shlex.split(text, comments=False, posix=True))
+    except ValueError:
+        if len(text) >= 2 and text[0] == text[-1] and text[0] in "'\"":
+            text = text[1:-1]
+        unquoted = re.sub(r"\\(.)", r"\1", text)
+    return unquoted.replace("%s", " ")
 
 
 def left_out(lines):
@@ -404,8 +432,12 @@ def build(log_lines, persona, app_id, now, model=None):
                         add({"kind": "hideKeyboard"})
                     else:
                         add({"kind": "pressKey", "key": KEYS[key]})
-            elif args[:1] == ["text"] and text_typed_with_adb(fields[2:]):
-                add({"kind": "inputText", "text": {"param": named(text_typed_with_adb(fields[2:]))}})   # adb adds to the field
+            elif args[:1] == ["text"]:
+                typed = text_typed_with_adb(fields[2:])
+                if typed:
+                    add({"kind": "inputText", "text": {"param": named(typed)}})   # adb adds to the field
+                else:
+                    skipped.append(line.strip())
             elif args:
                 skipped.append(line.strip())
 
@@ -438,6 +470,31 @@ def build(log_lines, persona, app_id, now, model=None):
     return trace, {name: text for text, name in values.items()}, skipped
 
 
+def _write_text_atomic(path, text):
+    """Write UTF-8 text atomically via a same-directory temp file and os.replace without following symlinks."""
+    target = Path(path)
+    tmp_path = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=target.parent,
+            prefix=f".{target.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as handle:
+            tmp_path = Path(handle.name)
+            handle.write(text)
+        os.replace(tmp_path, target)
+        tmp_path = None
+    finally:
+        if tmp_path is not None:
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("results")
@@ -457,7 +514,8 @@ def main(argv=None):
     persona = {"id": args.persona}
     try:
         known = json.loads(Path(args.personas).read_text(encoding="utf-8"))
-        persona = next((p for p in known if p.get("id") == args.persona), persona)
+        if isinstance(known, list):
+            persona = next((p for p in known if isinstance(p, dict) and p.get("id") == args.persona), persona)
     except (OSError, ValueError):
         pass
     now = args.now or datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -466,8 +524,8 @@ def main(argv=None):
     if len(trace["steps"]) < 2:
         print("trace: the agent did nothing that can be replayed, nothing written")
         return 0
-    (results / "trace.json").write_text(json.dumps(trace, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    (results / "trace.params.json").write_text(json.dumps(values, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    _write_text_atomic(results / "trace.json", json.dumps(trace, indent=2, ensure_ascii=False) + "\n")
+    _write_text_atomic(results / "trace.params.json", json.dumps(values, indent=2, ensure_ascii=False) + "\n")
     what = f" ({left_out(skipped)})" if skipped else ""
     again = sum(1 for step in trace["steps"][1:] if step["action"].get("kind") == "launchApp")
     again = f", the app opened again {again} time{'s' if again > 1 else ''} after the agent left it" if again else ""

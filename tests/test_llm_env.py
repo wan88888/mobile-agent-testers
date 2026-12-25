@@ -68,7 +68,7 @@ class LlmEnv(unittest.TestCase):
     def test_every_agent_call_names_its_tools(self):
         for runner in ("scripts/android/run_agent.sh", "scripts/ios/run_agent.sh", "scripts/web/run_agent.sh"):
             text = (ROOT / runner).read_text()
-            calls = text.count("--max-turns")
+            calls = text.count("claude -p")   # Codex CLI gets its tools from codex_agent.py
             self.assertGreater(calls, 0, runner)
             self.assertEqual(text.count('--tools "$AGENT_TOOLS"'), calls, runner)
 

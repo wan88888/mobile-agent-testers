@@ -29,6 +29,22 @@ def resolve(selector, model):
         raise ValueError("Remove surrounding whitespace from llm_base_url")
     model = model.strip()
     name = selector.lower()
+    # Named presets and openai+ URLs use the vision agent even for model IDs like gemini-*.
+    # With no endpoint, each CLI receives its native key directly. Custom endpoints use LLM_API_KEY.
+    cli, _, detail = model.partition(":")
+    if not name or selector.startswith(("https://", "http://")):
+        if cli == "codex":
+            if name and not detail:
+                raise ValueError("Use codex:<model> with a custom Responses endpoint")
+            return Provider("codex", selector, "LLM_API_KEY" if name else "", model)
+        if cli in ("gemini", "opencode"):
+            if name:
+                raise ValueError(f"Leave llm_base_url empty for {cli}")
+            if cli == "opencode":
+                if not re.fullmatch(r".+/.+", detail):
+                    raise ValueError("Use opencode:<provider>/<model>")
+                return Provider("opencode", "", "LLM_API_KEY", model)
+            return Provider("gemini", "", "", model)
     if not name:
         return Provider("claude", "", "", model or "sonnet")
     if name == "chatgpt":
@@ -78,7 +94,11 @@ def preflight(provider, env):
     """Offline. Check only credentials for the selected protocol before CI builds anything."""
     if env.get("WEB_SMOKE") == "1" and provider.protocol != "chat":
         raise ValueError("Web smoke needs a Chat Completions provider in llm_base_url")
-    if provider.protocol == "claude":
+    if provider.protocol in ("codex", "gemini") and not provider.base:
+        key = "OPENAI_API_KEY" if provider.protocol == "codex" else "GEMINI_API_KEY"
+        if not env.get(key, "").strip():
+            raise ValueError(f"Set the {key} secret for this CLI")
+    elif provider.protocol == "claude":
         if not any(env.get(name, "").strip() for name in ("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY")):
             raise ValueError("Set CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY, or choose llm_base_url")
     else:

@@ -1,5 +1,6 @@
 """scripts/compare.py: the same personas on two versions of an app."""
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -72,6 +73,21 @@ class Compare(unittest.TestCase):
             self.assertIn(row, self.md)
         self.assertNotIn("| copy |", self.md)   # no title: not an improvement
 
+    def test_non_list_issues_and_improvements_do_not_crash(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            write_run(tmp, {"anna": {"score": 4, "issues": "oops", "improvements": 5},
+                            "noah": {"issues": 3, "improvements": {"title": "x"}}})
+            run = compare.load(tmp)
+        self.assertEqual(run["anna"]["issues"], [])
+        self.assertEqual(run["anna"]["areas"], [])
+        self.assertEqual(run["noah"]["issues"], [])
+
+    def test_list_title_is_joined_like_summarize(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            write_run(tmp, {"anna": {"issues": [{"title": ["a", "b"], "severity": "Major"}]}})
+            issues = compare.load(tmp)["anna"]["issues"]
+        self.assertEqual(issues, [{"severity": "major", "title": "a, b"}])
+
     def test_empty_runs(self):
         md = compare.render({}, {})
         self.assertIn("0 personas ran both.", md)
@@ -83,6 +99,29 @@ class Compare(unittest.TestCase):
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertTrue(out.stdout.startswith("# main vs new-onboarding\n"))
         self.assertIn("| Score main | Score new-onboarding |", out.stdout)
+
+    def test_command_line_writes_utf8_whatever_the_console_encoding(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            write_run(tmp, {"anna": {"issues": [{"title": "\u0632\u0631 Caf\u00e9", "severity": "major"}]}})
+            out = subprocess.run([sys.executable, str(ROOT / "scripts/compare.py"), str(self.a), tmp],
+                                 capture_output=True, env=dict(os.environ, PYTHONIOENCODING="cp1252"))
+        self.assertEqual(out.returncode, 0, out.stderr.decode("utf-8", "replace"))
+        self.assertIn("\u0632\u0631 Caf\u00e9", out.stdout.decode("utf-8"))
+
+    def test_identical_names_do_not_collide_area_counts(self):
+        a = {"anna": {"score": 5, "goal": "no", "actions": 10, "issues": [], "areas": ["onboarding", "trust"]}}
+        b = {"anna": {"score": 7, "goal": "yes", "actions": 8, "issues": [], "areas": ["trust", "trust", "other"]}}
+        md = compare.render(a, b, names=("v1", "v1"))
+        self.assertIn("| Area | v1 | v1 |", md)
+        for row in ("| trust | 1 | 2 |", "| onboarding | 1 | 0 |", "| other | 0 | 1 |"):
+            self.assertIn(row, md)
+
+    def test_severity_escapes_newlines_and_pipes(self):
+        a = {"anna": {"score": 5, "goal": "no", "actions": 10, "areas": [],
+                      "issues": [{"severity": "blocker|bad\n## Injected", "title": "Broken button"}]}}
+        md = compare.render(a, {})
+        self.assertNotIn("\n## Injected", md)
+        self.assertIn("- blocker\\|bad ## Injected: Broken button (anna)", md)
 
 
 if __name__ == "__main__":

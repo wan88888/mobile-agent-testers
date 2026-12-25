@@ -33,9 +33,14 @@ BID=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist" 2
 if [ -n "$BID" ] && [ "$BID" != "$APP_ID" ]; then echo "Bundle id read from the app (differs from app_id)"; APP_ID=$BID; fi
 export APP_ID
 case "$APP_ID" in ""|*[!A-Za-z0-9._-]*) echo "::error::invalid bundle id from the app or app_id: refusing to launch it"; exit 1 ;; esac
+# The state the app needs, from fixtures/ (docs/fixtures.md). A file that is not valid stops here
+python3 scripts/fixtures.py state --app-id "$APP_ID" --platform ios || exit 1
 xcrun simctl launch "$UDID" "$APP_ID"; sleep 8
+python3 scripts/fixtures.py start --app-id "$APP_ID" --platform ios
 # First capture stores the screen width in points for gesture.sh
 python3 scripts/ios/screen.py "$RUNNER_TEMP/warmup" 00 >/dev/null 2>&1 || true
+# Optional pre-run positioning (docs/fixtures.md): leaves results/$PERSONA empty when ready
+[ ! -f scripts/setup_stage.sh ] || bash scripts/setup_stage.sh ios || exit 1
 # Optional screen recording, kept in results/ (encrypted like the rest)
 REC=""
 if [ "${RECORD_VIDEO:-false}" = true ]; then
@@ -46,10 +51,36 @@ if [ "${RECORD_VIDEO:-false}" = true ]; then
 fi
 # The agent (another model API if llm_base_url is set)
 source scripts/llm_env.sh || exit 1
-run_agent ios "results/$PERSONA" "Read $BRIEF and personas.json, then do the mission until the final report. PERSONA=$PERSONA PLATFORM=ios APP_ID=$APP_ID. Device: $DEVICE, text size ${TEXT_SIZE:-large}, theme ${THEME:-light}${A11Y}, language $LOCALE. The simulator is already booted and the tools find it on their own (UDID is set): use the commands of the brief directly. Report anything that does not fit this screen (cut text, off-screen buttons, under the notch or home bar, broken layout)." \
-  --model "${MODEL:-sonnet}" --max-turns 400 --output-format json \
-  --tools "$AGENT_TOOLS" --allowedTools "Bash(bash scripts/ios/gesture.sh:*),Bash(python3 scripts/ios/screen.py:*),Bash(python3 scripts/ios/type.py:*),Bash(sleep:*),Bash(ls:*),Bash(mkdir:*),Read(AGENT_BRIEF.md),Read(briefs/**),Read(personas.json),Read(bug_report.md),Read(results/**),Write(./results/**),Edit(./results/**)" \
-  > results/agent-output.json 2> results/agent-errors.txt
+ALLOWED="Bash(bash scripts/ios/gesture.sh:*),Bash(python3 scripts/ios/screen.py:*),Bash(python3 scripts/ios/type.py:*),Bash(sleep:*),Bash(ls:*),Bash(mkdir:*),Read(AGENT_BRIEF.md),Read(briefs/**),Read(personas.json),Read(bug_report.md),Read(test_account.md),Read(results/**),Write(./results/**),Edit(./results/**)"
+# shellcheck source=scripts/tester_env.sh
+source scripts/tester_env.sh
+PROMPT="Read $BRIEF and personas.json, then do the mission until the final report. PERSONA=$PERSONA PLATFORM=ios APP_ID=$APP_ID. Device: $DEVICE, text size ${TEXT_SIZE:-large}, theme ${THEME:-light}${A11Y}, language $LOCALE.$ACCOUNT_NOTE The simulator is already booted and the tools find it on their own (UDID is set): use the commands of the brief directly. Report anything that does not fit this screen (cut text, off-screen buttons, under the notch or home bar, broken layout)."
+if [ "$AGENT_CLI" = chat ]; then
+  python3 scripts/chat_agent.py ios "results/$PERSONA" "$PROMPT" \
+    > results/agent-output.json 2> results/agent-errors.txt
+elif [ "$AGENT_CLI" = codex ]; then
+  # Codex CLI (model codex:<model>): the same commands and files, through scripts/codex_agent.py.
+  # The tools drive the simulator (xcrun simctl, axe), so they run outside Codex's sandbox, by full path.
+  python3 scripts/codex_agent.py --model "${CODEX_MODEL:-}" --max-turns 400 --allowed "$ALLOWED" \
+    --events results/agent-events.jsonl --prompt "$PROMPT" \
+    > results/agent-output.json 2> results/agent-errors.txt
+elif [ "$AGENT_CLI" = gemini ]; then
+  # Gemini CLI (model gemini:<model>): the same commands and files, through scripts/gemini_agent.py.
+  python3 scripts/gemini_agent.py --model "${GEMINI_MODEL:-}" --max-turns 400 --allowed "$ALLOWED" \
+    --events results/agent-events.jsonl --prompt "$PROMPT" \
+    > results/agent-output.json 2> results/agent-errors.txt
+elif [ "$AGENT_CLI" = opencode ]; then
+  # OpenCode (model opencode:<provider>/<model>): the same commands and files, through scripts/opencode_agent.py.
+  python3 scripts/opencode_agent.py --model "$OPENCODE_MODEL" --max-turns 400 --allowed "$ALLOWED" \
+    --events results/agent-events.jsonl --prompt "$PROMPT" \
+    > results/agent-output.json 2> results/agent-errors.txt
+else
+  # shellcheck disable=SC2086  # BUDGET_ARGS is two words or none
+  claude -p "$PROMPT" \
+    --model "${MODEL:-sonnet}" --max-turns 400 $BUDGET_ARGS --output-format json \
+    --tools "$AGENT_TOOLS" --system-prompt "$AGENT_SYSTEM_PROMPT" --allowedTools "$ALLOWED" \
+    > results/agent-output.json 2> results/agent-errors.txt
+fi
 CODE=$?
 python3 scripts/agent_status.py results/agent-output.json results/agent-errors.txt "$PERSONA" || true
 if [ -n "$REC" ]; then
@@ -58,4 +89,9 @@ if [ -n "$REC" ]; then
   cat "$RUNNER_TEMP/rec.log"; ls -l "results/$PERSONA/video"
 fi
 echo "Agent finished (exit $CODE), $(ls "results/$PERSONA" | wc -l) files"
+# The demo app has known bugs: how many this tester reported, as numbers (scripts/score_demo.py)
+[ "$APP_ID" != com.example.tinytodo ] || python3 scripts/score_demo.py "results/$PERSONA" --one || true
+# What the run proves, and the exit code when FAIL_ON asks for one (docs/ci.md)
+python3 scripts/run_facts.py "results/$PERSONA" --persona "$PERSONA" --platform ios --app-id "$APP_ID" \
+  --agent-output results/agent-output.json --agent-errors results/agent-errors.txt || exit $?
 if [ "${LLM_CHAT:-}" = 1 ]; then exit "$CODE"; fi

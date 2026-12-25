@@ -72,6 +72,100 @@ class Classify(unittest.TestCase):
         self.assertEqual(self.status({"subtype": "success", "is_error": False,
                                       "result": "The quota screen says usage limit reached"})[0], "finished")
 
+    def test_non_string_result_values_do_not_crash(self):
+        self.assertEqual(
+            self.status({"subtype": "error_during_execution", "is_error": True,
+                         "result": {"type": "rate_limit_error"}})[0],
+            "rate_limit",
+        )
+        self.assertEqual(
+            self.status({"subtype": "error_during_execution", "is_error": True,
+                         "result": ["API Error: 529", "overloaded"]})[0],
+            "overloaded",
+        )
+        self.assertEqual(
+            self.status({"subtype": "error_during_execution", "is_error": True,
+                         "result": 500})[0],
+            "error",
+        )
+        self.assertEqual(
+            self.status({"subtype": "error_during_execution", "is_error": True,
+                         "result": 401}, errors="Invalid API key")[0],
+            "auth",
+        )
+
+    def test_noisy_stdout_wrapping_json_object_and_event_list(self):
+        obj_noisy = (
+            "[warning] telemetry {disabled}\n"
+            + json.dumps({"type": "result", "subtype": "success", "is_error": False,
+                          "num_turns": 9, "total_cost_usd": 0.18,
+                          "result": "App screen says usage limit reached"})
+            + "\nDone.\n"
+        )
+        self.assertEqual(self.status(obj_noisy), ("finished", {"num_turns": 9, "total_cost_usd": 0.18}))
+
+        list_noisy = (
+            "Warning: deprecation notice\n"
+            + json.dumps([{"type": "system", "subtype": "init"},
+                          {"type": "result", "subtype": "success", "is_error": False,
+                           "num_turns": 4, "total_cost_usd": 0.05}])
+            + "\ntrailing text\n"
+        )
+        self.assertEqual(self.status(list_noisy), ("finished", {"num_turns": 4, "total_cost_usd": 0.05}))
+
+    def test_ndjson_stream_output_and_incomplete_stream(self):
+        ndjson = "\n".join([
+            json.dumps({"type": "system", "subtype": "init"}),
+            json.dumps({"type": "assistant", "message": {"content": "checking"}}),
+            json.dumps({"type": "result", "subtype": "success", "is_error": False,
+                        "num_turns": 5, "total_cost_usd": 0.07}),
+        ])
+        self.assertEqual(self.status(ndjson), ("finished", {"num_turns": 5, "total_cost_usd": 0.07}))
+
+        incomplete = "\n".join([
+            json.dumps({"type": "system", "subtype": "init"}),
+            json.dumps({"type": "assistant", "message": {"content": "partial"}}),
+        ])
+        self.assertEqual(self.status(incomplete), ("no_output", {}))
+
+    def test_noisy_raw_api_error_json_snippets_still_match_patterns(self):
+        self.assertEqual(
+            self.status('API Error: 401 {"type":"error","error":{"type":"authentication_error"}}')[0],
+            "auth",
+        )
+        self.assertEqual(
+            self.status('API Error: 429 {"type":"rate_limit_error"}')[0],
+            "rate_limit",
+        )
+        self.assertEqual(
+            self.status('HTTP 401 {"errors":["bad token"]}')[0],
+            "auth",
+        )
+
+    def test_errors_list_is_classified_when_result_is_absent(self):
+        self.assertEqual(
+            self.status({"type": "result", "subtype": "error_during_execution", "is_error": True,
+                         "errors": ["API Error: 429 rate_limit_error"]})[0],
+            "rate_limit",
+        )
+        self.assertEqual(
+            self.status({"type": "result", "subtype": "error_during_execution", "is_error": True,
+                         "result": None, "errors": ["Invalid API key"]})[0],
+            "auth",
+        )
+        self.assertEqual(
+            self.status({"type": "result", "subtype": "error_during_execution", "is_error": True,
+                         "errors": ["Credit balance is too low"]})[0],
+            "credit",
+        )
+
+    def test_non_finite_turns_and_cost_are_ignored(self):
+        raw = '{"type":"result","subtype":"success","is_error":false,"num_turns":NaN,"total_cost_usd":Infinity}'
+        status, details = self.status(raw)
+        self.assertEqual(status, "finished")
+        self.assertEqual(details, {})
+        self.assertEqual(agent_status.describe(status, details), "finished")
+
 
 class Output(unittest.TestCase):
     def run_script(self, output, errors="", env=None):
@@ -118,6 +212,16 @@ class Output(unittest.TestCase):
     def test_plain_line_on_your_machine(self):
         out, _ = self.run_script({"subtype": "success", "is_error": True, "result": "Credit balance is too low"})
         self.assertEqual(out.strip(), "WARNING: anna: found no API credit")
+
+    def test_errors_list_annotation_without_leaking_text(self):
+        out, summary = self.run_script(
+            {"type": "result", "subtype": "error_during_execution", "is_error": True,
+             "errors": ["API Error: 429 rate_limit_error " + SECRET_TEXT]},
+            env={"GITHUB_ACTIONS": "true"},
+        )
+        self.assertTrue(out.startswith("::warning title=anna hit the API rate limit::"), out)
+        self.assertIn("anna: hit the API rate limit", summary)
+        self.assertNotIn("Secret", out + summary)
 
     def test_annotation_titles_have_no_reserved_characters(self):
         for level, title, _ in agent_status.PROBLEMS.values():

@@ -19,9 +19,11 @@ when PUBLIC_PROPOSALS=true (an open-source app), with every typed text left out.
 """
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
+import stat
 import subprocess
 import time
 from pathlib import Path
@@ -87,8 +89,11 @@ def last_json_object(text):
 
 def cost_of(output):
     """Cost fields of a `claude -p --output-format json` result."""
-    usage = output.get("usage") or {}
-    return {"model": ",".join(sorted((output.get("modelUsage") or {}).keys())) or os.environ.get("MODEL"),
+    raw_usage = output.get("usage")
+    usage = raw_usage if isinstance(raw_usage, dict) else {}
+    raw_model_usage = output.get("modelUsage")
+    model_usage = raw_model_usage if isinstance(raw_model_usage, dict) else {}
+    return {"model": ",".join(sorted(str(k) for k in model_usage.keys())) or os.environ.get("MODEL"),
             "price_usd": output.get("total_cost_usd"), "turns": output.get("num_turns"), "duration_ms": output.get("duration_ms"),
             "tokens_in": usage.get("input_tokens"), "tokens_out": usage.get("output_tokens"),
             "tokens_cache_read": usage.get("cache_read_input_tokens"), "tokens_cache_write": usage.get("cache_creation_input_tokens")}
@@ -112,20 +117,60 @@ def read_rule(path):
         return f"Read(/{resolved.as_posix()})"
 
 
+def _result_dict(value):
+    """Extract the result dict from a decoded JSON object or event list, or None."""
+    if isinstance(value, list):   # some versions print every message: the result comes last
+        value = next((m for m in reversed(value) if isinstance(m, dict) and m.get("type") == "result"), None)
+    return value if isinstance(value, dict) else None
+
+
+def _parse_agent_output(printed):
+    """Parse `claude -p --output-format json` stdout into its result dict, or None."""
+    raw = (printed or "").strip()
+    if not raw:
+        return None
+    try:
+        return _result_dict(json.loads(raw))
+    except ValueError:
+        pass
+    decoder, found, i = json.JSONDecoder(), None, 0
+    while i < len(raw):
+        starts = [pos for pos in (raw.find("{", i), raw.find("[", i)) if pos >= 0]
+        if not starts:
+            break
+        pos = min(starts)
+        try:
+            value, end = decoder.raw_decode(raw, pos)
+        except ValueError:
+            i = pos + 1
+            continue
+        cand = _result_dict(value)
+        if cand is not None and (cand.get("type") == "result" or "result" in cand):
+            found = cand
+        i = end
+    return found
+
+
 def ask_agent(prompt, env, run, folder, screenshot=None):
     """(proposal or None, cost fields). The agent may only read the attempt's screenshot."""
     allowed = read_rule(screenshot if screenshot is not None else folder / "screen.png")
+    cli = (env.get("MODEL") or "").split(":")[0]
+    if env.get("LLM_CHAT") != "1" and cli in ("codex", "gemini", "opencode"):
+        return None, {"error": f"repair needs a Claude model: model {cli} runs the testers only"}
     args = ["claude", "-p", prompt, "--model", env.get("MODEL") or "sonnet", "--max-turns", "6",
             "--output-format", "json", "--tools", "Read", "--allowedTools", allowed]
     if env.get("LLM_CHAT") == "1":
         args = ["python3", "scripts/chat_agent.py", "repair", str(screenshot or folder / "screen.png"), prompt]
     code, printed = run(args, str(ROOT), env, 600)
     (folder / "agent-output.json").write_text(printed, encoding="utf-8")
-    try:
-        output = json.loads(printed[printed.find("{"):])
-    except ValueError:
+    output = _parse_agent_output(printed)
+    if output is None:
         return None, {"error": f"the agent printed no result (exit {code})"}
-    return last_json_object(str(output.get("result", ""))), cost_of(output)
+    cost = cost_of(output)
+    if output.get("is_error"):
+        return None, dict(cost, error=f"the agent returned an error (exit {code})")
+    result = output.get("result")
+    return (last_json_object(result) if isinstance(result, str) else None), cost
 
 
 def prompt_for(trace, divergence, screenshot, elements, earlier):
@@ -145,8 +190,11 @@ def repair_trace(trace_path, ecr, env, tools, out, attempts, run, replay_once, f
     replay_once(path) -> (outcome, divergences) replays a trace once from a fresh state;
     fresh_start() clears the app before `ecr repair`."""
     trace = json.loads(trace_path.read_text(encoding="utf-8"))
-    name = SAFE.sub("", str(trace.get("id", trace_path.stem)))
+    repairs_root = (out / "repairs").resolve()
+    name = SAFE.sub("", str(trace.get("id") or "")).lstrip(".") or SAFE.sub("", trace_path.stem).lstrip(".") or "trace"
     work = out / "repairs" / name
+    if work.resolve().parent != repairs_root:
+        raise ValueError(f"unsafe trace repair path: {work}")
     work.mkdir(parents=True, exist_ok=True)
     before = oracles_sha256(trace)
     public = {"id": trace.get("id"), "oraclesSha256Before": before, "attempts": []}
@@ -154,7 +202,7 @@ def repair_trace(trace_path, ecr, env, tools, out, attempts, run, replay_once, f
     printed, earlier = [], []
     for attempt in range(1, attempts + 1):
         outcome, divergences = replay_once(trace_path)
-        first = (divergences or [{}])[0] if isinstance(divergences, list) else {}
+        first = divergences[0] if isinstance(divergences, list) and divergences and isinstance(divergences[0], dict) else {}
         if outcome in ("pass", "known_bug") and not divergences:
             public["attempts"].append({"attempt": attempt, "stop": None, "result": "nothing_to_repair"})
             break
@@ -175,9 +223,17 @@ def repair_trace(trace_path, ecr, env, tools, out, attempts, run, replay_once, f
             continue
         candidate = folder / trace_path.name
         shutil.copy(trace_path, candidate)
-        params = trace_path.with_name(trace_path.name.replace(".trace.json", ".params.json"))
-        if params.exists():
-            shutil.copy(params, folder / params.name)
+        params_name = (trace_path.name[:-len(".trace.json")] + ".params.json"
+                       if trace_path.name.endswith(".trace.json")
+                       else "trace.params.json" if trace_path.name == "trace.json" else None)
+        if params_name:
+            params = trace_path.with_name(params_name)
+            try:
+                st = params.lstat()
+            except OSError:
+                st = None
+            if params != trace_path and st is not None and stat.S_ISREG(st.st_mode):
+                shutil.copy(params, folder / params.name)
         fresh_start()
         code, said = run(["node", "packages/cli/src/main.ts", "repair", str(candidate.resolve()), "--adapter",
                           "packages/adapter-maestro/src/index.ts", "--step", step_id, "--action", json.dumps(action, ensure_ascii=False),
@@ -214,7 +270,9 @@ def line_of(entry):
             continue
         cost = a.get("cost") or {}
         stop = f"stop {SAFE.sub('', str(a['stop'].get('type')))} at step {SAFE.sub('', str(a['stop'].get('stepId')))}"
-        spend = f"agent ${cost.get('price_usd') or 0:.4f}, {cost.get('turns') or 0} turns, {cost.get('tokens_out') or 0} tokens out"
+        raw_price = cost.get("price_usd")
+        price = raw_price if isinstance(raw_price, (int, float)) and not isinstance(raw_price, bool) and math.isfinite(raw_price) else 0
+        spend = f"agent ${price:.4f}, {cost.get('turns') or 0} turns, {cost.get('tokens_out') or 0} tokens out"
         after = ""
         if a.get("result") == "accepted":
             after = (f", then {sum(1 for o in a['replaysAfter'] if o == 'pass')} of 3 replays pass, "

@@ -111,8 +111,10 @@ private key stays with them):
 bash scripts/collect.sh <run id>      # downloads + decrypts into runs/<id>/
 ```
 
-Then read `runs/<id>/SUMMARY.md` (if the `claude` CLI is installed, reports that
-describe the same bug are grouped, with how many personas hit each one), then
+Then read `runs/<id>/SUMMARY.md` (reports that describe the same bug are merged by
+the words of their titles, with no model; `SUMMARY_GROUPING=1` groups them with
+the `claude` CLI). Severity is the agent's opinion, Evidence is what the tools
+found (`docs/triage.md`). Then
 open the screenshots of each important issue before you trust it: agents
 sometimes misread a screen. Check that no agent stopped on a usage limit
 (collect.sh warns). Turn confirmed issues into fixes or tickets, most severe

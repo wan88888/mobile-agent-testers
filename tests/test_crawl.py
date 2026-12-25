@@ -161,6 +161,19 @@ class CrawlTest(unittest.TestCase):
         self.assertIsNone(crawl.value_for(field("Rechercher")))
         self.assertEqual(crawl.value_for(field("Prénom")), "Map Tester")
 
+    def test_values_do_not_match_inside_other_words(self):
+        field = lambda label: {"label": label, "id": "", "password": False}
+        for label in ("Message", "Language", "Encode", "Compass"):
+            self.assertEqual(crawl.value_for(field(label)), "Test", label)
+        self.assertEqual(crawl.value_for(field("Hotel name")), "Map Tester")
+        for label, want in (("Phone", "0612345678"), ("Téléphone", "0612345678"), ("Tel", "0612345678"),
+                            ("Password", "Map-test-123"), ("PIN", "Map-test-123"), ("Postal code", "42"),
+                            ("Age", "42"), ("Numéro", "42"), ("user_age", "42"), ("Postcode", "42"), ("Barcode", "42")):
+            self.assertEqual(crawl.value_for(field(label)), want, label)
+        for rid, want in (("postCode", "42"), ("smsCode", "42"), ("otpCode", "42"), ("userAge", "42"),
+                          ("userPin", "Map-test-123"), ("userPassword", "Map-test-123")):
+            self.assertEqual(crawl.value_for({"label": "", "id": rid, "password": False}), want, rid)
+
     def test_dangerous_names(self):
         named = lambda label, rid="": {"label": label, "id": rid}
         for label in ("Delete account", "Supprimer", "x", "Log out", "Pay now"):
@@ -168,6 +181,29 @@ class CrawlTest(unittest.TestCase):
         for label in ("Settings", "Continue", "Payments history"):
             self.assertFalse(crawl.dangerous(named(label)), label)
         self.assertTrue(crawl.dangerous(named("", "btn_delete")))
+
+    def test_dangerous_camelcase_resource_ids(self):
+        named = lambda rid: {"label": "", "id": rid}
+        for rid in (
+            "com.example.app:id/btnDelete",
+            "com.example.app:id/actionLogOut",
+            "com.example.app:id/signOutBtn",
+            "com.example.app:id/payNow",
+            "btnDelete",
+            "actionLogOut",
+            "signOutBtn",
+            "payNow",
+        ):
+            self.assertTrue(crawl.dangerous(named(rid)), rid)
+        for rid in (
+            "com.example.app:id/btnDetails",
+            "com.example.app:id/btnPlay",
+            "com.example.app:id/layoutContainer",
+            "btnDetails",
+            "btnPlay",
+            "layoutContainer",
+        ):
+            self.assertFalse(crawl.dangerous(named(rid)), rid)
 
     def test_typed_text_does_not_change_the_screen(self):
         shop = FakeShop()

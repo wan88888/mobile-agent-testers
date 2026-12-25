@@ -1,5 +1,7 @@
 """One screen in other forms: the free rules of the map (layout without texts, a fresh start)
 and the merges Claude proposes on demand (scripts/merge_screens.py), offline."""
+import contextlib
+import io
 import json
 import sys
 import tempfile
@@ -86,6 +88,15 @@ class ClaudePass(unittest.TestCase):
         self.by = {p["key"].split("/")[0]: p for p in run["personas"]}
         self.home, self.tablet = self.by["anna"]["screens"]["02"]["group"], self.by["lucia"]["screens"]["02"]["group"]
 
+    def test_repeated_buttons_leave_room_for_distinct_controls(self):
+        nodes = [("Button", "Remove", True)] * 25 + [("Button", "Checkout", True)]
+        tester(self.root, "sam", "en-US", [tree(*nodes)], fresh=False)
+        run = dashboard.load_run(self.root)
+        screen = next(p for p in run["personas"] if p["key"].startswith("sam/"))["screens"]["01"]
+        group = screen["group"]
+        card = merge_screens.describe(run, group, run["groups"][group])
+        self.assertEqual(card.split(" | ")[-1], "*Remove; *Checkout")
+
     def test_dry_run_calls_nothing(self):
         with mock.patch.object(merge_screens.subprocess, "run") as run:
             self.assertEqual(merge_screens.main([str(self.root), "--dry-run"]), 0)
@@ -111,6 +122,102 @@ class ClaudePass(unittest.TestCase):
         run = dashboard.load_run(self.root)
         self.assertEqual(merge_screens.apply([self.root], run, [[self.home, self.tablet]]), 0)
         self.assertEqual(json.loads(path.read_text())["sameAs"]["02"]["by"], "you")
+
+    def test_unhashable_pair_elements_are_ignored(self):
+        run = dashboard.load_run(self.root)
+        self.assertEqual(merge_screens.apply([self.root], run, [[["g1"], "g2"]]), 0)
+        self.assertEqual(merge_screens.apply([self.root], run, [[{"id": "g1"}, "g2"]]), 0)
+        self.assertEqual(
+            merge_screens.apply([self.root], run, [[["g1"], "g2"], [{"id": "g1"}, "g2"], [self.home, self.tablet]]),
+            1,
+        )
+        notes = json.loads((self.root / "lucia/results/lucia/trace.notes.json").read_text(encoding="utf-8"))
+        self.assertEqual(notes["sameAs"]["02"], {"key": "anna/results/anna", "nn": "02", "by": "claude"})
+
+    def test_malformed_trace_notes_json_is_handled(self):
+        path = self.root / "lucia/results/lucia/trace.notes.json"
+        run = dashboard.load_run(self.root)
+        for payload in ([], ["bad"], {"sameAs": None}, {"sameAs": []}):
+            with self.subTest(payload=payload):
+                path.write_text(json.dumps(payload), encoding="utf-8")
+                self.assertEqual(merge_screens.apply([self.root], run, [[self.home, self.tablet]]), 1)
+                notes = json.loads(path.read_text(encoding="utf-8"))
+                self.assertEqual(notes["sameAs"]["02"], {"key": "anna/results/anna", "nn": "02", "by": "claude"})
+
+    def test_apply_skips_flagged_symlink_trace_notes_without_os_symlink_privilege(self):
+        path = self.root / "lucia/results/lucia/trace.notes.json"
+        secret = '{"TEXT_1": "S3cret-pass"}'
+        path.write_text(secret, encoding="utf-8")
+        run = dashboard.load_run(self.root)
+        real_is_symlink = Path.is_symlink
+
+        def fake_is_symlink(path_self):
+            if "lucia" in path_self.parts and path_self.name == "trace.notes.json":
+                return True
+            return real_is_symlink(path_self)
+
+        with mock.patch.object(Path, "is_symlink", fake_is_symlink):
+            self.assertEqual(merge_screens.apply([self.root], run, [[self.home, self.tablet]]), 0)
+        self.assertEqual(path.read_text(encoding="utf-8"), secret)
+
+    def test_apply_refuses_symlinked_trace_notes(self):
+        folder = self.root / "lucia/results/lucia"
+        params = folder / "trace.params.json"
+        secret = '{"TEXT_1": "S3cret-pass"}'
+        params.write_text(secret, encoding="utf-8")
+        path = folder / "trace.notes.json"
+        try:
+            path.symlink_to(params)
+        except OSError:
+            self.skipTest("symlinks are not permitted in this environment")
+        run = dashboard.load_run(self.root)
+        self.assertEqual(merge_screens.apply([self.root], run, [[self.home, self.tablet]]), 0)
+        self.assertTrue(path.is_symlink())
+        self.assertEqual(params.read_text(encoding="utf-8"), secret)
+        reloaded = dashboard.load_run(self.root)
+        lucia = next(p for p in reloaded["personas"] if p["key"].startswith("lucia/"))
+        self.assertNotIn("S3cret-pass", json.dumps(lucia["notes"]))
+
+    def test_apply_skips_non_regular_trace_notes(self):
+        path = self.root / "lucia/results/lucia/trace.notes.json"
+        path.mkdir()
+        run = dashboard.load_run(self.root)
+        self.assertEqual(merge_screens.apply([self.root], run, [[self.home, self.tablet]]), 0)
+        self.assertTrue(path.is_dir())
+
+    def test_event_list_and_prose_braces_are_parsed(self):
+        result_text = (
+            "Matched {tablet} card with {\"hint\": 1}:\n"
+            + json.dumps({"same": [[self.home, self.tablet]]})
+            + "\nDone {ok}."
+        )
+        events = [
+            {"type": "system", "subtype": "init"},
+            {"type": "result", "subtype": "success", "is_error": False, "result": result_text, "total_cost_usd": 0.04},
+        ]
+        with mock.patch.object(merge_screens.shutil, "which", return_value="claude"), \
+                mock.patch.object(merge_screens.subprocess, "run", return_value=mock.Mock(stdout=json.dumps(events))), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(merge_screens.main([str(self.root)]), 0)
+        notes = json.loads((self.root / "lucia/results/lucia/trace.notes.json").read_text(encoding="utf-8"))
+        self.assertEqual(notes["sameAs"]["02"], {"key": "anna/results/anna", "nn": "02", "by": "claude"})
+
+    def test_is_error_claude_result_returns_nonzero(self):
+        payload = {"type": "result", "is_error": True, "result": json.dumps({"same": [[self.home, self.tablet]]})}
+        with mock.patch.object(merge_screens.shutil, "which", return_value="claude"), \
+                mock.patch.object(merge_screens.subprocess, "run", return_value=mock.Mock(stdout=json.dumps(payload))), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(merge_screens.main([str(self.root)]), 1)
+
+    def test_main_ignores_boolean_and_non_finite_cost(self):
+        for bad_cost in (True, False, float("nan"), float("inf")):
+            with self.subTest(bad_cost=bad_cost):
+                with mock.patch.object(merge_screens, "ask_claude", return_value=([], bad_cost)):
+                    out = io.StringIO()
+                    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+                        rc = merge_screens.main([str(self.root)])
+                self.assertEqual(rc, 0)
+                self.assertNotIn("$", out.getvalue())
 
 
 if __name__ == "__main__":
