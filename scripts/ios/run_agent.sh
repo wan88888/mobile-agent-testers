@@ -26,13 +26,17 @@ if [ -n "${COLOR_FILTER:-}" ]; then
 fi
 xcrun simctl location "$UDID" set "$GEO" 2>/dev/null || true
 APP=$(find app -maxdepth 2 -name '*.app' -type d | head -1)
-xcrun simctl install "$UDID" "$APP" || { echo "install failed"; exit 1; }
+if [ -z "${MAT_ENGINE:-}" ]; then
+  xcrun simctl install "$UDID" "$APP" || { echo "install failed"; exit 1; }
+fi
 # The bundle id inside the app wins: it often differs from the Android package
 # (a new Flutter app is com.example.myApp on iOS, com.example.my_app on Android)
 BID=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist" 2>/dev/null)
 if [ -n "$BID" ] && [ "$BID" != "$APP_ID" ]; then echo "Bundle id read from the app (differs from app_id)"; APP_ID=$BID; fi
 export APP_ID
 case "$APP_ID" in ""|*[!A-Za-z0-9._-]*) echo "::error::invalid bundle id from the app or app_id: refusing to launch it"; exit 1 ;; esac
+# Isolated runs install and reset only the selected app themselves.
+if [ -z "${MAT_ENGINE:-}" ]; then
 # The state the app needs, from fixtures/ (docs/fixtures.md). A file that is not valid stops here
 python3 scripts/fixtures.py state --app-id "$APP_ID" --platform ios || exit 1
 xcrun simctl launch "$UDID" "$APP_ID"; sleep 8
@@ -41,6 +45,7 @@ python3 scripts/fixtures.py start --app-id "$APP_ID" --platform ios
 python3 scripts/ios/screen.py "$RUNNER_TEMP/warmup" 00 >/dev/null 2>&1 || true
 # Optional pre-run positioning (docs/fixtures.md): leaves results/$PERSONA empty when ready
 [ ! -f scripts/setup_stage.sh ] || bash scripts/setup_stage.sh ios || exit 1
+fi
 # Optional screen recording, kept in results/ (encrypted like the rest)
 REC=""
 if [ "${RECORD_VIDEO:-false}" = true ]; then
@@ -49,6 +54,10 @@ if [ "${RECORD_VIDEO:-false}" = true ]; then
   xcrun simctl io "$UDID" recordVideo --codec=h264 --force "results/$PERSONA/video/rec_01.mp4" > "$RUNNER_TEMP/rec.log" 2>&1 &
   REC=$!; set +m; sleep 2
 fi
+if [ -n "${MAT_ENGINE:-}" ]; then
+  python3 scripts/ci_agent.py ios
+  CODE=$?
+else
 # The agent (another model API if llm_base_url is set)
 source scripts/llm_env.sh || exit 1
 ALLOWED="Bash(bash scripts/ios/gesture.sh:*),Bash(python3 scripts/ios/screen.py:*),Bash(python3 scripts/ios/type.py:*),Bash(sleep:*),Bash(ls:*),Bash(mkdir:*),Read(AGENT_BRIEF.md),Read(briefs/**),Read(personas.json),Read(bug_report.md),Read(test_account.md),Read(results/**),Write(./results/**),Edit(./results/**)"
@@ -80,6 +89,7 @@ else
 fi
 CODE=$?
 python3 scripts/agent_status.py results/agent-output.json results/agent-errors.txt "$PERSONA" || true
+fi
 if [ -n "$REC" ]; then
   kill -INT "$REC" 2>/dev/null
   for _ in $(seq 1 30); do kill -0 "$REC" 2>/dev/null || break; sleep 1; done
@@ -88,6 +98,7 @@ fi
 echo "Agent finished (exit $CODE), $(ls "results/$PERSONA" | wc -l) files"
 # The demo app has known bugs: how many this tester reported, as numbers (scripts/score_demo.py)
 [ "$APP_ID" != com.example.tinytodo ] || python3 scripts/score_demo.py "results/$PERSONA" --one || true
+[ -z "${MAT_ENGINE:-}" ] || exit "$CODE"
 # What the run proves, and the exit code when FAIL_ON asks for one (docs/ci.md)
 python3 scripts/run_facts.py "results/$PERSONA" --persona "$PERSONA" --platform ios --app-id "$APP_ID" \
   --agent-output results/agent-output.json --agent-errors results/agent-errors.txt

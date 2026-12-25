@@ -31,7 +31,7 @@
 <p align="center"><a href="../../assets/launch-video.mp4"><img src="../../assets/launch-video.gif" alt="发布视频，26 秒。先是 20 个 AI 测试员同时使用 LocalSend 的真实录屏：10 台 Android 模拟器和 10 台 iOS 模拟器，14 种语言，每台手机显示它报告的问题数量，共 103 个。然后是仪表盘中演示应用的地图：所有页面，每位测试者一条彩色车道，一个变成测试的缺陷，以及一条无需模型的回放路径。点击打开带声音的视频。" width="100%"></a><br>
 <sub>手机画面是 LocalSend 那次运行的真实录屏，地图是仪表盘中的<a href="../../demo-app/">演示应用</a>。 <a href="../../assets/launch-video.mp4">带声音的视频（MP4）</a> · <a href="../../assets/localsend-20.mp4">20 台手机的完整录屏</a> · <a href="../../docs/runs/localsend-20.md">逐台设备查看这次运行</a></sub></p>
 
-**简而言之。** 无需编写测试脚本。每个测试员都是一个 Claude Code 智能体，在 GitHub Actions 上拥有自己的 iOS
+**简而言之。** 无需编写测试脚本。每个测试员默认使用 Claude Code，在 GitHub Actions 上拥有自己的 iOS
 模拟器或 Android 模拟器。它扮演一个角色（瑞典语、最大字号的 iPhone SE，字体 200% 的 Pixel 7，
 德语 iPad，从右到左的阿拉伯语……），像新用户一样使用你的应用（或者按你的要求测某个功能），并写出带截图的缺陷报告。
 支持 Flutter、React Native、Expo、原生 Kotlin 和 Swift、Kotlin Multiplatform、Capacitor 和 .NET MAUI。
@@ -39,6 +39,8 @@
 **它不是什么。** 它不能替代支付、登录或数据完整性的 E2E 测试：智能体的运行不是确定性的，发现也可能有误，所以请让它不阻塞流水线。它不保证覆盖率，不测试应用的性能或安全，也不是免维护的：brief 和保存的轨迹需要随应用更新。[docs/scope.md](../../docs/scope.md)
 
 > [!TIP]
+Android、iOS 和 Web 也支持 Codex CLI、Gemini CLI 和 OpenCode。[隔离模式](../../docs/agent-cli.md) 还支持用 Goose 探索移动应用和运行本地 Web 视觉探针。
+
 > **要测试网站？**[web-agent-testers](https://github.com/pierridotite/web-agent-testers) 从 Claude Code 启动扮演角色的测试员，在桌面和手机浏览器中使用你的网站，并把每条路径变成一个 Playwright 测试。
 
 ## 快速开始

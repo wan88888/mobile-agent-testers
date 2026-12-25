@@ -28,12 +28,14 @@
 
 <p align="center"><a href="assets/launch-video.mp4"><img src="assets/launch-video.gif" alt="Launch video, 26 seconds. First, real screen recordings of 20 AI testers using LocalSend at the same time: 10 Android emulators and 10 iOS Simulators in 14 languages, each phone showing how many issues it reported, 103 in all. Then the dashboard's map of the demo app: every screen, one colored lane per tester, a bug turned into a test, and a path replayed with no model. Opens the video with sound." width="100%"></a><br>
 
-**In short.** Each tester is a Claude Code agent with its own Android emulator or iOS Simulator on GitHub Actions. It plays a persona (iPhone SE in Swedish at the largest text size, Pixel 7 at 200%, iPad in German, Arabic right to left...), uses your app like a new user or follows the feature you point it at, and writes a bug report with screenshots. It finds what nobody thought to test. Flutter, React Native, Expo, native Kotlin and Swift, Kotlin Multiplatform, Capacitor and .NET MAUI.
+**In short.** Each tester runs Claude Code by default, with its own Android emulator or iOS Simulator on GitHub Actions. It plays a persona (iPhone SE in Swedish at the largest text size, Pixel 7 at 200%, iPad in German, Arabic right to left...), uses your app like a new user or follows the feature you point it at, and writes a bug report with screenshots. It finds what nobody thought to test. Flutter, React Native, Expo, native Kotlin and Swift, Kotlin Multiplatform, Capacitor and .NET MAUI.
 
 **What it is not.** Not a replacement for the E2E tests of payments, login or data integrity: agent runs are not deterministic and a finding can be wrong, so keep them non-blocking. Not a guarantee of coverage, not a performance or security test of your app, and not maintenance-free: briefs and kept traces follow your app. [docs/scope.md](docs/scope.md)
 
 
 > [!TIP]
+**Agent CLIs.** Android, iOS and Web also support Codex CLI, Gemini CLI and OpenCode. [Isolated MCP runs](docs/agent-cli.md) add Goose for mobile exploration and a local Web probe.
+
 > **Testing a website?** [web-agent-testers](https://github.com/pierridotite/web-agent-testers) runs persona testers in desktop and phone browsers from Claude Code, and turns each path into a Playwright test.
 
 ## Quick start

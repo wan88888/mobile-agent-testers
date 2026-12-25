@@ -13,7 +13,7 @@ case "$*" in
   "auth status") exit 0 ;;
   "repo view --json nameWithOwner -q .nameWithOwner") echo "someone/testers" ;;
   "repo view --json visibility -q .visibility") echo "$FAKE_VISIBILITY" ;;
-  "secret list --json name -q .[].name") echo "ARTIFACT_PASSPHRASE" ;;
+  "secret list --json name -q .[].name") echo "ARTIFACT_PASSPHRASE"; echo "$FAKE_EXISTING" ;;
   "secret set "*) cat > "$FAKE_SECRETS/$3" ;;
   *) echo "unexpected gh call: $*" >&2; exit 1 ;;
 esac
@@ -35,7 +35,7 @@ class Setup(unittest.TestCase):
         subprocess.run(["openssl", "genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048",
                         "-out", str(keys / "someone_testers.pem")], check=True, capture_output=True)
 
-    def run_setup(self, answers, visibility="PUBLIC"):
+    def run_setup(self, answers, visibility="PUBLIC", existing=""):
         work = Path(tempfile.mkdtemp())
         bin_dir, secrets = work / "bin", work / "secrets"
         bin_dir.mkdir()
@@ -45,7 +45,7 @@ class Setup(unittest.TestCase):
             (bin_dir / name).chmod(0o755)
         shutil.copy(ROOT / "setup.sh", work / "setup.sh")
         env = {"PATH": f"{bin_dir}:{os.environ['PATH']}", "HOME": str(self.home),
-               "FAKE_SECRETS": str(secrets), "FAKE_VISIBILITY": visibility}
+               "FAKE_SECRETS": str(secrets), "FAKE_VISIBILITY": visibility, "FAKE_EXISTING": existing}
         proc = subprocess.run(["bash", "setup.sh"], cwd=work, input=answers, capture_output=True,
                               text=True, env=env)
         return proc, secrets
@@ -59,6 +59,25 @@ class Setup(unittest.TestCase):
         self.assertFalse((secrets / "curl-args").exists())   # tokens are not checked online
         self.assertIn("about 20 min", proc.stdout)
         self.assertIn("gh run watch", proc.stdout)
+
+    def test_existing_secret_skips_prompt_and_generic_key_does_not_imply_deepseek(self):
+        for name in ("GEMINI_API_KEY", "OPENAI_API_KEY", "LLM_API_KEY"):
+            proc, secrets = self.run_setup("", existing=name)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual(list(secrets.iterdir()), [])
+            self.assertNotIn("codex:deepseek-flash", proc.stdout)
+
+    def test_other_providers_do_not_send_credentials_to_anthropic(self):
+        for choice, key, model in (("openai", "OPENAI_API_KEY", "codex:gpt-5"),
+                                   ("gemini", "GEMINI_API_KEY", "gemini:gemini-2.5-flash"),
+                                   ("deepseek", "LLM_API_KEY", "codex:deepseek-flash")):
+            with self.subTest(choice=choice):
+                proc, secrets = self.run_setup(choice + "\nfixture-key\n")
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                self.assertEqual((secrets / key).read_text(), "fixture-key")
+                self.assertFalse((secrets / "curl-args").exists())
+                self.assertNotIn("fixture-key", proc.stdout + proc.stderr)
+                self.assertIn("-f model=" + model, proc.stdout)
 
     def test_api_key_refused_then_accepted_never_on_the_command_line(self):
         proc, secrets = self.run_setup("2\nsk-ant-api03-bad\nsk-ant-api03-good\n")

@@ -38,6 +38,9 @@ case "$AGENT_BUDGET" in *[1-9]*) BUDGET_ARGS="--max-budget-usd $AGENT_BUDGET" ;;
 # (scripts/codex_agent.py, with the same command list as Claude), on the OPENAI_API_KEY secret.
 AGENT_CLI=claude
 case "${MODEL:-}" in
+  goose | goose:* | mcp:*)
+    echo "For isolated CLI runs use scripts/run_agent.py or workflow dispatch (docs/agent-cli.md)" >&2
+    return 1 ;;
   codex | codex:*)
     AGENT_CLI=codex
     CODEX_MODEL=${MODEL#codex}; CODEX_MODEL=${CODEX_MODEL#:}

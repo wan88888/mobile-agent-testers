@@ -3,6 +3,9 @@
 # to Claude Code. The agent's output goes to results/ (encrypted later), never to the public log.
 set -uo pipefail
 : "${WEB_URL:?web_url missing}" "${PERSONA:?}"
+if [ -n "${MAT_ENGINE:-}" ]; then
+  exec python3 scripts/ci_agent.py web
+fi
 export WEB_PORT="${WEB_PORT:-9333}"
 mkdir -p "results/$PERSONA"
 LOG="${RUNNER_TEMP:-/tmp}/browser-$PERSONA.log"

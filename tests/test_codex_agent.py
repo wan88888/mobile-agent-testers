@@ -535,7 +535,8 @@ class WebAndIosRun(unittest.TestCase):
         self.assertIn("if: startsWith(inputs.model, 'codex')", wf)
         self.assertRegex(wf, r"npm install -g --silent @openai/codex@\d+\.\d+\.\d+")
         self.assertEqual(wf.count("if: startsWith(inputs.model, 'codex')"), 3)   # Android, iOS and web
-        self.assertEqual(wf.count("OPENAI_API_KEY: ${{ startsWith(inputs.model, 'codex') &&"), 3)
+        self.assertEqual(wf.count("OPENAI_API_KEY: ${{ (startsWith(inputs.model, 'codex') &&"), 3)
+        self.assertEqual(wf.count("needs.plan.outputs.mcp_key == 'OPENAI_API_KEY') && secrets.OPENAI_API_KEY"), 3)
 
 
 class Repair(unittest.TestCase):

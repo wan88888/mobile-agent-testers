@@ -1,5 +1,5 @@
 # One click: build the app for Android and iOS, then give one emulator or
-# simulator to each persona, each driven by a headless Claude Code agent.
+# simulator to each persona, each driven by the selected headless CLI.
 # Everything readable (build logs, screenshots, reports) is encrypted with
 # results_public.pem before upload, because logs of a public repo are public.
 # Decrypt on your machine with: bash scripts/collect.sh <run id>
@@ -57,7 +57,7 @@ on:
         description: "Bug to reproduce instead of exploring: an issue (owner/repo#123 or its URL) or the steps as text. Agents follow it: read it first"
         default: ""
       model:
-        description: "Model: sonnet, opus, haiku (cheapest) or a full Claude id. With llm_base_url, the provider's model name. codex or codex:<model>: Codex CLI instead of Claude Code, on every platform, key in the OPENAI_API_KEY secret. gemini or gemini:<model>: Gemini CLI instead of Claude Code, on every platform, key in the GEMINI_API_KEY secret. opencode:<provider>/<model>: OpenCode, on every platform, key in the LLM_API_KEY secret"
+        description: "Model: sonnet, opus, haiku (cheapest) or a full Claude id. With llm_base_url, the provider's model name. codex or codex:<model>: Codex CLI instead of Claude Code, on every platform, key in the OPENAI_API_KEY secret. gemini or gemini:<model>: Gemini CLI instead of Claude Code, on every platform, key in the GEMINI_API_KEY secret. opencode:<provider>/<model>: OpenCode, on every platform, key in the LLM_API_KEY secret. For isolated testing use goose:PROVIDER/MODEL or prefix an explicit selector with mcp: (docs/agent-cli.md)"
         default: sonnet
       llm_base_url:
         description: "Optional: custom API base URL, key in the LLM_API_KEY secret — an Anthropic-compatible API for Claude Code (OpenRouter, DeepSeek, Kimi, GLM...), or Azure OpenAI / an OpenAI Responses-compatible URL when model is codex:<model>: docs/cheaper-models.md"
@@ -98,6 +98,8 @@ jobs:
   plan:
     runs-on: ubuntu-latest
     outputs:
+      mcp_engine: ${{ steps.adapter.outputs.engine }}
+      mcp_key: ${{ steps.adapter.outputs.key }}
       android: ${{ steps.m.outputs.android }}
       ios: ${{ steps.m.outputs.ios }}
       web: ${{ steps.m.outputs.web }}
@@ -122,16 +124,30 @@ jobs:
           python3 scripts/run_facts.py --check "$FAIL_ON"
           python3 scripts/fixtures.py check
           python3 scripts/fixtures.py setup-brief --brief "$SETUP_BRIEF" >/dev/null
+      - name: Select isolated MCP runs before building
+        id: adapter
+        env:
+          DISPATCH_INPUTS: ${{ toJSON(inputs) }}
+        run: python3 scripts/ci_agent.py plan >> "$GITHUB_OUTPUT"
+      - name: Check selected provider secret
+        if: steps.adapter.outputs.engine != ''
+        env:
+          KEY_NAME: ${{ steps.adapter.outputs.key }}
+          HAS_KEY: ${{ secrets[steps.adapter.outputs.key] != '' }}
+        run: |
+          test "$HAS_KEY" = true || { echo "::error::Configure the $KEY_NAME Actions secret"; exit 1; }
       - id: m
         env:
           A: ${{ inputs.android_personas }}
           I: ${{ inputs.ios_personas }}
           W: ${{ inputs.web_personas }}
           U: ${{ inputs.web_url }}
+          MAT_ENGINE: ${{ steps.adapter.outputs.engine }}
         run: |
           { PERSONAS="$A" PLATFORM=android python3 scripts/matrix.py
             PERSONAS="$I" PLATFORM=ios python3 scripts/matrix.py
             PERSONAS="$W" PLATFORM=web python3 scripts/matrix.py; } >> "$GITHUB_OUTPUT"
+          [ -z "$MAT_ENGINE" ] || exit 0  # the adapter validated the local probe
           case "$(printf '%s' "$W" | tr -d ' ,')" in ""|none) ;; *) case "$U" in https://*|http://*) ;; *) echo "::error::web_personas needs web_url (https://...)"; exit 1 ;; esac ;; esac
 
   build-android:
@@ -269,15 +285,27 @@ jobs:
       - name: Decrypt APK
         env: { ARTIFACT_PASSPHRASE: "${{ secrets.ARTIFACT_PASSPHRASE }}" }
         run: openssl enc -d -aes-256-cbc -pbkdf2 -in app.apk.enc -out app.apk -pass env:ARTIFACT_PASSPHRASE
-      - run: pip install -q pillow && npm install -g --silent @anthropic-ai/claude-code
+      - if: needs.plan.outputs.mcp_engine == ''
+        run: pip install -q pillow && npm install -g --silent @anthropic-ai/claude-code
+      - uses: actions/setup-python@v5
+        if: needs.plan.outputs.mcp_engine != ''
+        with: { python-version: "3.12" }
+      - uses: actions/setup-node@v4
+        if: needs.plan.outputs.mcp_engine == 'gemini' || needs.plan.outputs.mcp_engine == 'opencode'
+        with: { node-version: "24" }
+      - name: Install isolated MCP client
+        if: needs.plan.outputs.mcp_engine != ''
+        env:
+          MAT_ENGINE: ${{ needs.plan.outputs.mcp_engine }}
+        run: bash scripts/install_ci_agent.sh android
       - name: Codex CLI (model codex:<model>)
-        if: startsWith(inputs.model, 'codex')
+        if: startsWith(inputs.model, 'codex') && needs.plan.outputs.mcp_engine == ''
         run: npm install -g --silent @openai/codex@0.174.0   # pinned: permission profiles are in beta
       - name: Gemini CLI (model gemini:<model>)
-        if: startsWith(inputs.model, 'gemini')
+        if: startsWith(inputs.model, 'gemini') && needs.plan.outputs.mcp_engine == ''
         run: npm install -g --silent @google/gemini-cli@0.74.1   # the version tested with scripts/gemini_agent.py
       - name: OpenCode (model opencode:<provider>/<model>)
-        if: startsWith(inputs.model, 'opencode')
+        if: startsWith(inputs.model, 'opencode') && needs.plan.outputs.mcp_engine == ''
         # pinned and checked: the permission rules of scripts/opencode_agent.py use OpenCode 2's format,
         # and npm's opencode-ai package is still on 1.x
         env:
@@ -352,10 +380,11 @@ jobs:
       - name: Emulator + agent
         uses: reactivecircus/android-emulator-runner@v2
         env:
-          CLAUDE_CODE_OAUTH_TOKEN: ${{ (inputs.replay_traces == '' || inputs.repair != '') && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
-          ANTHROPIC_API_KEY: ${{ (inputs.replay_traces == '' || inputs.repair != '') && secrets.ANTHROPIC_API_KEY || '' }}
+          MAT_ENGINE: ${{ needs.plan.outputs.mcp_engine }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ (inputs.replay_traces == '' || inputs.repair != '') && needs.plan.outputs.mcp_engine == '' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
+          ANTHROPIC_API_KEY: ${{ ((inputs.replay_traces == '' || inputs.repair != '') && needs.plan.outputs.mcp_engine == '' || needs.plan.outputs.mcp_key == 'ANTHROPIC_API_KEY') && secrets.ANTHROPIC_API_KEY || '' }}
           # Codex CLI only (model codex:<model>): scripts/codex_agent.py gives it to the codex process alone
-          OPENAI_API_KEY: ${{ startsWith(inputs.model, 'codex') && (inputs.replay_traces == '' || inputs.repair != '') && secrets.OPENAI_API_KEY || '' }}
+          OPENAI_API_KEY: ${{ (startsWith(inputs.model, 'codex') && (inputs.replay_traces == '' || inputs.repair != '') && needs.plan.outputs.mcp_engine == '' || needs.plan.outputs.mcp_key == 'OPENAI_API_KEY') && secrets.OPENAI_API_KEY || '' }}
           PERSONA: ${{ matrix.persona }}
           DEVICE: ${{ matrix.device }}
           FONT_SCALE: ${{ matrix.font_scale }}
@@ -369,9 +398,9 @@ jobs:
           BRIEF: ${{ inputs.bug_report != '' && inputs.brief == 'AGENT_BRIEF.md' && 'briefs/reproduce.md' || inputs.brief }}
           MODEL: ${{ inputs.model }}
           LLM_BASE_URL: ${{ inputs.llm_base_url }}
-          LLM_API_KEY: ${{ (inputs.replay_traces == '' || inputs.repair != '') && secrets.LLM_API_KEY || '' }}
+          LLM_API_KEY: ${{ ((inputs.replay_traces == '' || inputs.repair != '') && needs.plan.outputs.mcp_engine == '' || needs.plan.outputs.mcp_key == 'LLM_API_KEY') && secrets.LLM_API_KEY || '' }}
           # Gemini CLI only (model gemini:<model>): scripts/gemini_agent.py gives it to the gemini process alone
-          GEMINI_API_KEY: ${{ startsWith(inputs.model, 'gemini') && (inputs.replay_traces == '' || inputs.repair != '') && secrets.GEMINI_API_KEY || '' }}
+          GEMINI_API_KEY: ${{ (startsWith(inputs.model, 'gemini') && (inputs.replay_traces == '' || inputs.repair != '') && needs.plan.outputs.mcp_engine == '' || needs.plan.outputs.mcp_key == 'GEMINI_API_KEY') && secrets.GEMINI_API_KEY || '' }}
           BLOCK_HOSTS: ${{ inputs.block_hosts }}
           # Repository variables, all optional (docs/ci.md): spending limit, loop limit, what turns the run red
           MAX_BUDGET_USD: ${{ vars.MAX_BUDGET_USD }}
@@ -379,7 +408,7 @@ jobs:
           FAIL_ON: ${{ vars.FAIL_ON }}
           SETUP_BRIEF: ${{ vars.SETUP_BRIEF }}
           START_AT: ${{ vars.START_AT }}
-          TEST_ACCOUNT: ${{ inputs.replay_traces == '' && secrets.TEST_ACCOUNT || '' }}
+          TEST_ACCOUNT: ${{ inputs.replay_traces == '' && needs.plan.outputs.mcp_engine == '' && secrets.TEST_ACCOUNT || '' }}
           RECORD_VIDEO: ${{ inputs.record_video }}
           REPLAY_PATH: ${{ inputs.replay_path }}
           MAP: ${{ inputs.map }}
@@ -439,19 +468,32 @@ jobs:
           mkdir -p app && tar xzf app-ios.tgz -C app
       - name: Latest Xcode
         run: sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
-      - name: Tools (AXe, Pillow, Claude Code)
+      - name: AXe
+        run: bash scripts/ios/install_axe.sh
+      - name: Tools (Pillow, Claude Code)
+        if: needs.plan.outputs.mcp_engine == ''
         run: |
-          bash scripts/ios/install_axe.sh
           python3 -m pip install -q --break-system-packages pillow
           npm install -g --silent @anthropic-ai/claude-code
+      - uses: actions/setup-python@v5
+        if: needs.plan.outputs.mcp_engine != ''
+        with: { python-version: "3.12" }
+      - uses: actions/setup-node@v4
+        if: needs.plan.outputs.mcp_engine == 'gemini' || needs.plan.outputs.mcp_engine == 'opencode'
+        with: { node-version: "24" }
+      - name: Install isolated MCP client
+        if: needs.plan.outputs.mcp_engine != ''
+        env:
+          MAT_ENGINE: ${{ needs.plan.outputs.mcp_engine }}
+        run: bash scripts/install_ci_agent.sh ios
       - name: Codex CLI (model codex:<model>)
-        if: startsWith(inputs.model, 'codex')
+        if: startsWith(inputs.model, 'codex') && needs.plan.outputs.mcp_engine == ''
         run: npm install -g --silent @openai/codex@0.174.0   # the version tested with scripts/codex_agent.py
       - name: Gemini CLI (model gemini:<model>)
-        if: startsWith(inputs.model, 'gemini')
+        if: startsWith(inputs.model, 'gemini') && needs.plan.outputs.mcp_engine == ''
         run: npm install -g --silent @google/gemini-cli@0.74.1   # the version tested with scripts/gemini_agent.py
       - name: OpenCode (model opencode:<provider>/<model>)
-        if: startsWith(inputs.model, 'opencode')
+        if: startsWith(inputs.model, 'opencode') && needs.plan.outputs.mcp_engine == ''
         # the same pinned version as the Android job, in its build for Apple silicon (macos-15 runners)
         env:
           OPENCODE_VERSION: 2.6.4
@@ -509,12 +551,13 @@ jobs:
 
       - name: Agent
         env:
-          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          MAT_ENGINE: ${{ needs.plan.outputs.mcp_engine }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ needs.plan.outputs.mcp_engine == '' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
+          ANTHROPIC_API_KEY: ${{ (needs.plan.outputs.mcp_engine == '' || needs.plan.outputs.mcp_key == 'ANTHROPIC_API_KEY') && secrets.ANTHROPIC_API_KEY || '' }}
           # Codex CLI only (model codex:<model>): scripts/codex_agent.py gives it to the codex process alone
-          OPENAI_API_KEY: ${{ startsWith(inputs.model, 'codex') && secrets.OPENAI_API_KEY || '' }}
+          OPENAI_API_KEY: ${{ (startsWith(inputs.model, 'codex') && needs.plan.outputs.mcp_engine == '' || needs.plan.outputs.mcp_key == 'OPENAI_API_KEY') && secrets.OPENAI_API_KEY || '' }}
           # Gemini CLI only (model gemini:<model>): scripts/gemini_agent.py gives it to the gemini process alone
-          GEMINI_API_KEY: ${{ startsWith(inputs.model, 'gemini') && secrets.GEMINI_API_KEY || '' }}
+          GEMINI_API_KEY: ${{ (startsWith(inputs.model, 'gemini') && needs.plan.outputs.mcp_engine == '' || needs.plan.outputs.mcp_key == 'GEMINI_API_KEY') && secrets.GEMINI_API_KEY || '' }}
           PERSONA: ${{ matrix.persona }}
           TEXT_SIZE: ${{ matrix.text_size }}
           THEME: ${{ matrix.theme }}
@@ -527,7 +570,7 @@ jobs:
           BRIEF: ${{ inputs.bug_report != '' && inputs.brief == 'AGENT_BRIEF.md' && 'briefs/reproduce.md' || inputs.brief }}
           MODEL: ${{ inputs.model }}
           LLM_BASE_URL: ${{ inputs.llm_base_url }}
-          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          LLM_API_KEY: ${{ (needs.plan.outputs.mcp_engine == '' || needs.plan.outputs.mcp_key == 'LLM_API_KEY') && secrets.LLM_API_KEY || '' }}
           BLOCK_HOSTS: ${{ inputs.block_hosts }}
           # Repository variables, all optional (docs/ci.md): spending limit, loop limit, what turns the run red
           MAX_BUDGET_USD: ${{ vars.MAX_BUDGET_USD }}
@@ -535,7 +578,7 @@ jobs:
           FAIL_ON: ${{ vars.FAIL_ON }}
           SETUP_BRIEF: ${{ vars.SETUP_BRIEF }}
           START_AT: ${{ vars.START_AT }}
-          TEST_ACCOUNT: ${{ secrets.TEST_ACCOUNT }}
+          TEST_ACCOUNT: ${{ needs.plan.outputs.mcp_engine == '' && secrets.TEST_ACCOUNT || '' }}
           RECORD_VIDEO: ${{ inputs.record_video }}
         run: bash scripts/ios/run_agent.sh
 
@@ -568,18 +611,30 @@ jobs:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }   # no token in .git/config: the agent reads text the app wrote
       - name: Tools (Playwright with WebKit and Chromium, Claude Code)
+        if: needs.plan.outputs.mcp_engine == ''
         run: |
           python3 -m pip install -q playwright==1.58.0 pillow
           python3 -m playwright install --with-deps webkit chromium > /dev/null
           npm install -g --silent @anthropic-ai/claude-code
+      - uses: actions/setup-python@v5
+        if: needs.plan.outputs.mcp_engine != ''
+        with: { python-version: "3.12" }
+      - uses: actions/setup-node@v4
+        if: needs.plan.outputs.mcp_engine == 'gemini' || needs.plan.outputs.mcp_engine == 'opencode'
+        with: { node-version: "24" }
+      - name: Install isolated MCP client
+        if: needs.plan.outputs.mcp_engine != ''
+        env:
+          MAT_ENGINE: ${{ needs.plan.outputs.mcp_engine }}
+        run: bash scripts/install_ci_agent.sh web
       - name: Codex CLI (model codex:<model>)
-        if: startsWith(inputs.model, 'codex')
+        if: startsWith(inputs.model, 'codex') && needs.plan.outputs.mcp_engine == ''
         run: npm install -g --silent @openai/codex@0.174.0   # the version tested with scripts/codex_agent.py
       - name: Gemini CLI (model gemini:<model>)
-        if: startsWith(inputs.model, 'gemini')
+        if: startsWith(inputs.model, 'gemini') && needs.plan.outputs.mcp_engine == ''
         run: npm install -g --silent @google/gemini-cli@0.74.1   # the version tested with scripts/gemini_agent.py
       - name: OpenCode (model opencode:<provider>/<model>)
-        if: startsWith(inputs.model, 'opencode')
+        if: startsWith(inputs.model, 'opencode') && needs.plan.outputs.mcp_engine == ''
         # the same pinned version and build as the Android job
         env:
           OPENCODE_VERSION: 2.6.4
@@ -611,12 +666,13 @@ jobs:
       # the tester is told where a link to one of them would have gone.
       - name: Browser + agent
         env:
-          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          MAT_ENGINE: ${{ needs.plan.outputs.mcp_engine }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ needs.plan.outputs.mcp_engine == '' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
+          ANTHROPIC_API_KEY: ${{ (needs.plan.outputs.mcp_engine == '' || needs.plan.outputs.mcp_key == 'ANTHROPIC_API_KEY') && secrets.ANTHROPIC_API_KEY || '' }}
           # Codex CLI only (model codex:<model>): scripts/codex_agent.py gives it to the codex process alone
-          OPENAI_API_KEY: ${{ startsWith(inputs.model, 'codex') && secrets.OPENAI_API_KEY || '' }}
+          OPENAI_API_KEY: ${{ (startsWith(inputs.model, 'codex') && needs.plan.outputs.mcp_engine == '' || needs.plan.outputs.mcp_key == 'OPENAI_API_KEY') && secrets.OPENAI_API_KEY || '' }}
           # Gemini CLI only (model gemini:<model>): scripts/gemini_agent.py gives it to the gemini process alone
-          GEMINI_API_KEY: ${{ startsWith(inputs.model, 'gemini') && secrets.GEMINI_API_KEY || '' }}
+          GEMINI_API_KEY: ${{ (startsWith(inputs.model, 'gemini') && needs.plan.outputs.mcp_engine == '' || needs.plan.outputs.mcp_key == 'GEMINI_API_KEY') && secrets.GEMINI_API_KEY || '' }}
           PERSONA: ${{ matrix.persona }}
           DEVICE: ${{ matrix.device }}
           WEB_DEVICE: ${{ matrix.emulate }}
@@ -630,13 +686,13 @@ jobs:
           BRIEF: ${{ inputs.bug_report != '' && inputs.brief == 'AGENT_BRIEF.md' && 'briefs/reproduce.md' || inputs.brief }}
           MODEL: ${{ inputs.model }}
           LLM_BASE_URL: ${{ inputs.llm_base_url }}
-          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          LLM_API_KEY: ${{ (needs.plan.outputs.mcp_engine == '' || needs.plan.outputs.mcp_key == 'LLM_API_KEY') && secrets.LLM_API_KEY || '' }}
           BLOCK_HOSTS: ${{ inputs.block_hosts }}
           # Repository variables, all optional (docs/ci.md): spending limit, loop limit, what turns the run red
           MAX_BUDGET_USD: ${{ vars.MAX_BUDGET_USD }}
           LOOP_LIMIT: ${{ vars.LOOP_LIMIT }}
           FAIL_ON: ${{ vars.FAIL_ON }}
-          TEST_ACCOUNT: ${{ secrets.TEST_ACCOUNT }}
+          TEST_ACCOUNT: ${{ needs.plan.outputs.mcp_engine == '' && secrets.TEST_ACCOUNT || '' }}
           RECORD_VIDEO: ${{ inputs.record_video }}
         run: bash scripts/web/run_agent.sh
 

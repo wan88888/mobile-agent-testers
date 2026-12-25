@@ -470,7 +470,8 @@ class ModelInput(unittest.TestCase):
         self.assertIn("if: startsWith(inputs.model, 'gemini')", wf)
         self.assertRegex(wf, r"npm install -g --silent @google/gemini-cli@\d+\.\d+\.\d+")
         self.assertEqual(wf.count("if: startsWith(inputs.model, 'gemini')"), 3)   # Android, iOS and web
-        self.assertEqual(wf.count("GEMINI_API_KEY: ${{ startsWith(inputs.model, 'gemini') &&"), 3)
+        self.assertEqual(wf.count("GEMINI_API_KEY: ${{ (startsWith(inputs.model, 'gemini') &&"), 3)
+        self.assertEqual(wf.count("needs.plan.outputs.mcp_key == 'GEMINI_API_KEY') && secrets.GEMINI_API_KEY"), 3)
 
     def test_status_names_the_gemini_secret(self):
         old = os.environ.get("AGENT_CLI")

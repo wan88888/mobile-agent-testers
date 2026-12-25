@@ -613,7 +613,8 @@ class ModelInput(unittest.TestCase):
             self.assertLess(step.index(check), step.index(unpack))   # checked before it is unpacked
         versions = {re.search(r"OPENCODE_VERSION: (\d+\.\d+\.\d+)\n", step).group(1) for step in steps}
         self.assertEqual(len(versions), 1, "every job runs the same OpenCode")
-        self.assertIn("LLM_API_KEY: ${{ (inputs.replay_traces == '' || inputs.repair != '') && secrets.LLM_API_KEY", wf)
+        self.assertIn("LLM_API_KEY: ${{ ((inputs.replay_traces == '' || inputs.repair != '') && needs.plan.outputs.mcp_engine == '' "
+                      "|| needs.plan.outputs.mcp_key == 'LLM_API_KEY') && secrets.LLM_API_KEY", wf)
 
 
 class Repair(unittest.TestCase):

@@ -2,7 +2,7 @@
 #   powershell -ExecutionPolicy Bypass -File .\setup.ps1
 # 1. creates the key pair that encrypts results (private half stays on this PC)
 # 2. sets the ARTIFACT_PASSPHRASE secret
-# 3. asks for your Claude token (subscription) or API key and stores it as a secret
+# 3. asks for a model credential and stores it as a secret
 # 4. commits and pushes the public key
 $ErrorActionPreference = "Continue"
 if (-not (Get-Command gh -ErrorAction SilentlyContinue)) { Write-Host "Install the GitHub CLI: winget install --id GitHub.cli"; exit 1 }
@@ -39,32 +39,51 @@ if ($secrets -notcontains "ARTIFACT_PASSPHRASE") {
   Remove-Variable passphrase
   Write-Host "Secret ARTIFACT_PASSPHRASE set"
 }
-if (($secrets -notcontains "CLAUDE_CODE_OAUTH_TOKEN") -and ($secrets -notcontains "ANTHROPIC_API_KEY")) {
-  Write-Host ""
-  Write-Host "Claude access. Either:"
-  Write-Host "  1) a Claude Pro/Max subscription: run 'claude setup-token' in another terminal and paste the token"
-  Write-Host "  2) an Anthropic API key (pay per token)"
-  do { $choice = Read-Host "Choose 1 or 2" } while (($choice -ne "1") -and ($choice -ne "2"))
-  $name = if ($choice -eq "2") { "ANTHROPIC_API_KEY" } else { "CLAUDE_CODE_OAUTH_TOKEN" }
-  $prefix = if ($choice -eq "2") { "sk-ant-api" } else { "sk-ant-oat" }
+$choice = ""
+$credentials = @{
+  "1" = "CLAUDE_CODE_OAUTH_TOKEN"
+  "2" = "ANTHROPIC_API_KEY"
+  "openai" = "OPENAI_API_KEY"
+  "gemini" = "GEMINI_API_KEY"
+  "deepseek" = "LLM_API_KEY"
+}
+if (-not ($secrets | Where-Object { $credentials.ContainsValue($_) })) {
+  Write-Host "Choose a credential (see docs/agent-cli.md for supported models)"
+  Write-Host "  1) Claude subscription token from claude setup-token"
+  Write-Host "  2) Anthropic API key"
+  Write-Host "  openai, gemini or deepseek) Provider API key"
+  do { $choice = Read-Host "Choose 1, 2, openai, gemini or deepseek" } until ($credentials.ContainsKey($choice))
+  $name = $credentials[$choice]
+  $prefix = switch ($choice) { "1" { "sk-ant-oat" } "2" { "sk-ant-api" } }
   do {
     $secure = Read-Host "Paste it (hidden)" -AsSecureString
     $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
-    try { $plain = ([Runtime.InteropServices.Marshal]::PtrToStringAuto($bstr)).Trim() }
+    try { $plain = ([Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr)).Trim() }
     finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr) }
     if (-not $plain) { Write-Host "Nothing pasted, try again." }
   } while (-not $plain)
-  if (-not $plain.StartsWith($prefix)) { Write-Host "Warning: it does not start with $prefix." }
+  if ($prefix -and (-not $plain.StartsWith($prefix))) { Write-Host "Warning: it does not start with $prefix." }
   $plain | gh secret set $name
   Remove-Variable plain
   Write-Host "Secret $name set"
+  $secrets = @($name)
 }
 
 git add results_public.pem
 git diff --cached --quiet
 if ($LASTEXITCODE -ne 0) { git commit -qm "Add results public key"; git push -q; Write-Host "Public key committed and pushed" }
 Write-Host ""
+$modelArg = ""
+if (($secrets -notcontains "CLAUDE_CODE_OAUTH_TOKEN") -and ($secrets -notcontains "ANTHROPIC_API_KEY")) {
+  if ($secrets -contains "OPENAI_API_KEY") { $modelArg = " -f model=codex:gpt-5" }
+  elseif ($secrets -contains "GEMINI_API_KEY") { $modelArg = " -f model=gemini:gemini-2.5-flash" }
+  elseif ($choice -eq "deepseek") { $modelArg = " -f model=codex:deepseek-flash" }
+  else {
+    Write-Host "LLM_API_KEY already exists. Choose the matching provider and model in Agent testers."
+    exit 0
+  }
+}
 Write-Host "Done. Run the demo (2 Android + 2 iOS testers on the demo app, about 20 min):"
-Write-Host "  gh workflow run agent-testers.yml"
+Write-Host "  gh workflow run agent-testers.yml$modelArg"
 Write-Host "Follow it:"
 Write-Host "  gh run watch"

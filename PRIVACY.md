@@ -5,9 +5,10 @@ account.
 
 - The plugin is one skill: instructions that Claude Code follows on your
   machine.
-- The workflow runs in your own GitHub repository, on GitHub Actions, and calls
-  the Claude API with your own credentials, under GitHub's and Anthropic's
-  terms.
+- The workflow runs in your GitHub repository on GitHub Actions. The selected
+  [agent CLI](docs/agent-cli.md) sends the mission, screenshots and tool results
+  to your model provider using your credentials. GitHub's and the provider's
+  terms apply.
 - Test results (reports, screenshots, logs, app builds) are encrypted with your
   public key before upload. Only you hold the private key.
 - Analytics hosts listed in `block_hosts` are blocked inside the test phones.
