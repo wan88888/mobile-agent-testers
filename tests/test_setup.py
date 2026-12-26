@@ -135,6 +135,24 @@ class SetupPowerShell(unittest.TestCase):
         self.assertIn("Remove-Variable plain", self.script)
         self.assertIn("ZeroFreeBSTR", self.script)
 
+    def test_checks_an_api_key_like_setup_sh_with_the_key_in_a_header(self):
+        # as setup.sh: the free models endpoint, and a refused key is asked for again
+        checks = [line for line in self.code_lines if "api.anthropic.com/v1/models" in line]
+        self.assertEqual(len(checks), 1)
+        self.assertIn("Invoke-WebRequest", checks[0])
+        self.assertIn('"x-api-key" = $plain', checks[0])
+        self.assertIn("Anthropic refused this key ($status): paste another one.", self.script)
+        self.assertIn("Key checked with Anthropic.", self.script)
+        # the key never reaches a native command's arguments
+        for line in self.code_lines:
+            if "$plain" in line and "Invoke-WebRequest" not in line:
+                self.assertIsNone(re.search(r"\b(curl|curl\.exe|gh|git|openssl)\b[^|]*\$plain", line), line)
+
+    def test_says_what_setup_sh_says_after_the_choice_and_at_the_end(self):
+        self.assertIn("Claude Code is not installed here", self.script)
+        self.assertIn("like a $kind does", self.script)
+        self.assertIn("bash scripts/collect.sh", self.script)
+
 
 if __name__ == "__main__":
     unittest.main()

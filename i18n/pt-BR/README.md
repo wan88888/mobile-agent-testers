@@ -29,13 +29,8 @@
 </div>
 
 <p align="center"><a href="../../assets/launch-video.mp4"><img src="../../assets/launch-video.gif" alt="Vídeo de lançamento, 26 segundos. Primeiro, gravações de tela reais de 20 testadores com IA usando o LocalSend ao mesmo tempo: 10 emuladores de Android e 10 simuladores de iOS em 14 idiomas; cada celular mostra quantos problemas relatou, 103 no total. Depois, o mapa do dashboard com o app de demo: todas as telas, uma faixa colorida por testador, um bug que vira teste e um caminho repetido sem modelo. Abre o vídeo com som." width="100%"></a><br>
-<sub>Os celulares são gravações de tela reais da execução no LocalSend; o mapa é o dashboard com o <a href="../../demo-app/">app de demo</a>. <a href="../../assets/launch-video.mp4">Vídeo com som (MP4)</a> · <a href="../../assets/localsend-20.mp4">Os 20 celulares, gravação completa</a> · <a href="../../docs/runs/localsend-20.md">A execução, aparelho por aparelho</a></sub></p>
 
-**Em resumo.** Nenhum script de teste para escrever. Cada testador é um agente do Claude Code com seu próprio simulador de iOS
-ou emulador de Android no GitHub Actions. Ele interpreta uma persona (iPhone SE em sueco com o maior tamanho de
-texto, Pixel 7 a 200%, iPad em alemão, árabe da direita para a esquerda...), usa o seu app como um usuário novo (ou percorre a função que você indicar) e
-escreve um relatório de bugs com capturas de tela. Flutter, React Native, Expo, Kotlin e Swift nativos, Kotlin
-Multiplatform, Capacitor e .NET MAUI.
+**Em resumo.** Cada testador é um agente do Claude Code com seu próprio emulador de Android ou simulador de iOS no GitHub Actions. Ele interpreta uma persona (iPhone SE em sueco com o maior tamanho de texto, Pixel 7 a 200%, iPad em alemão, árabe da direita para a esquerda...), usa o seu app como um usuário novo ou percorre a função que você indicar, e escreve um relatório de bugs com capturas de tela. Ele encontra o que ninguém pensou em testar. Flutter, React Native, Expo, Kotlin e Swift nativos, Kotlin Multiplatform, Capacitor e .NET MAUI.
 
 **O que não é.** Não substitui os testes E2E de pagamento, login ou integridade de dados: execuções de agentes não são determinísticas e um achado pode estar errado, então mantenha-as sem bloquear. Não garante cobertura, não testa desempenho nem segurança do seu app e não dispensa manutenção: briefs e traces guardados acompanham o seu app. [docs/scope.md](../../docs/scope.md)
 
@@ -65,7 +60,7 @@ Ou deixe o Claude configurar para o seu app:
 /plugin install mobile-agent-testers@mobile-agent-testers
 ```
 
-Todos os parâmetros (build, briefs, reproduzir um bug, modelos mais baratos, argumentos de build, vídeo) e os frameworks suportados: [docs/configuration.pt-BR.md](docs/configuration.md).
+Todos os parâmetros (build, briefs, reproduzir um bug, modelos mais baratos, argumentos de build, vídeo) e os frameworks suportados: [docs/configuration.md](docs/configuration.md).
 
 <details>
 <summary>O que a execução de demo encontra</summary>
@@ -123,7 +118,7 @@ Maestro ou Appium rodam os testes que você escreve. Estes agentes procuram o qu
 
 ## Ver todas as telas num mapa
 
-<a href="https://pierridotite.github.io/mobile-agent-testers/"><img src="../../assets/dashboard.png" alt="O dashboard: todas as telas do app num mapa, uma faixa colorida por tester em cada seta, um mapa de calor em cada tela e a tela selecionada à direita" width="100%"></a>
+<a href="https://pierridotite.github.io/mobile-agent-testers/"><img src="../../assets/dashboard.png" alt="O mapa do LocalSend: cada tela como um cartão, lido da esquerda para a direita a partir da abertura, uma linha colorida para cada tester, linhas tracejadas onde só o robô passou e uma visão geral à direita" width="100%"></a>
 
 Todas as telas a que os testers chegaram, com o percurso de cada um na sua própria cor e um mapa de calor de onde tocaram. Escolha um dispositivo no menu Device para ver as telas no formato dele (celular ou tablet) e o seu próprio mapa de calor. Comente uma tela ou transforme o que está errado nela numa verificação.
 
@@ -140,9 +135,24 @@ Os traces seguem o Explore-Compile-Replay (ECR), meu formato aberto que compila 
 <p align="center">
 <a href="https://doi.org/10.5281/zenodo.24565285"><picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/paper-button-dark.svg"><img src="../../assets/paper-button-light.svg" alt="Read the ECR paper on Zenodo" width="250" height="40"></picture></a>
 <a href="https://github.com/pierridotite/explore-compile-replay"><picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/ecr-repo-button-dark.svg"><img src="../../assets/ecr-repo-button-light.svg" alt="Open the ECR repository on GitHub" width="250" height="40"></picture></a>
-<br>
-<sub><a href="https://github.com/pierridotite/explore-compile-replay#paper">Citar (BibTeX)</a></sub>
 </p>
+
+<details>
+<summary>Citar o artigo (BibTeX)</summary>
+
+```bibtex
+@misc{raffalli2026ecr,
+  title     = {Explore, Compile, Replay: Turning Persona-Driven Agent Explorations into Deterministic Tests},
+  author    = {Raffalli, Pierre},
+  year      = {2026},
+  publisher = {Zenodo},
+  doi       = {10.5281/zenodo.24565285},
+  url       = {https://doi.org/10.5281/zenodo.24565285},
+  note      = {Preprint}
+}
+```
+
+</details>
 
 ## Execuções reais
 
@@ -159,7 +169,7 @@ Execuções reais em apps de código aberto, sem nada plantado. No [LocalSend](h
 
 </details>
 
-No LocalSend, 34 dos 46 bugs não tinham nada a ver com tamanho de texto nem com acessibilidade: fluxos quebrados, falhas silenciosas, traduções faltando, layouts de tablet. Capturas de tela, cada bug encontrado e os comandos para rodar de novo: [docs/examples.pt-BR.md](docs/examples.md).
+No LocalSend, 34 dos 46 bugs não tinham nada a ver com tamanho de texto nem com acessibilidade: fluxos quebrados, falhas silenciosas, traduções faltando, layouts de tablet. Capturas de tela, cada bug encontrado e os comandos para rodar de novo: [docs/examples.md](docs/examples.md).
 
 **Testou o seu próprio app?** [Adicione-o a esta lista](https://github.com/pierridotite/mobile-agent-testers/issues/new?template=show-your-app.yml): o app, os celulares, o que os agentes encontraram e um link público (sua execução, ou a issue que você abriu no repositório do app). Apps com um bug reportado aos autores vêm primeiro. Depois de listado, coloque [o selo](../../docs/share.md#the-badge) no seu README.
 
