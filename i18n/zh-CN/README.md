@@ -45,6 +45,16 @@ Android、iOS 和 Web 也支持 Codex CLI、Gemini CLI 和 OpenCode。[隔离模
 
 ## 快速开始
 
+**第一次使用，建议先打开 [TestHub 中文工作台](../../docs/testhub.md)。** macOS 可直接双击 [TestHub.command](../../TestHub.command)，也可以在项目根目录运行以下命令，需要 Python 3.9 或更高版本。
+
+```bash
+python3 testhub.py
+```
+
+点击「查看示例报告」即可离线查看问题和截图，无需密钥。打开「环境检查」核对本机工具，再选择 Web 快测、网站探索、Android 或 iOS。完成仓库配置并登录 `gh` 后，点击「发起测试」即可提交到 GitHub Actions 并使用模型额度。在「任务进度」中查看执行步骤，工作台会自动下载并解密报告。
+
+### 直接使用命令行
+
 ```bash
 gh repo create my-testers --public --template pierridotite/mobile-agent-testers --clone
 cd my-testers && ./setup.sh           # 密钥对 + secrets + 模型凭据（Windows：.\setup.ps1）

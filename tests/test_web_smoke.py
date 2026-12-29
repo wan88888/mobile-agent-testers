@@ -109,13 +109,20 @@ class Smoke(unittest.TestCase):
                 self.assertEqual(argv[2:], ["tap", "100", "230"])
 
         chat = Mock()
-        done = {"action": "finish", "report": "Order complete", "findings": {"score": 9, "issues": [],
+        done = {"action": "finish", "report": "No taps remained. Not tested.", "findings": {"score": 9, "issues": [],
                                                                            "receipt": "12345"}}
         chat.ask.side_effect = ['{"action":"tap","args":[100,230]}'] * 3 + [json.dumps(done)]
         with tempfile.TemporaryDirectory() as path, patch.object(chat_agent, "run_tool", side_effect=tool) as run, \
                 patch.dict(os.environ, WEB_SMOKE="1", WEB_URL="about:blank", PERSONA="amelie"):
             chat_agent.explore(chat, "web", Path(path), "ignored")
             self.assertTrue((Path(path) / "findings.json").is_file())
+            report = (Path(path) / "report.md").read_text(encoding="utf-8")
+            self.assertNotIn("Not tested", report)
+            self.assertIn("12345", report)
+            self.assertIn("Show receipt", report)
+            log = json.loads((Path(path) / "smoke-actions.json").read_text())
+            self.assertEqual(log["verifiedReceipt"], "12345")
+            self.assertEqual(log["actions"], [{"action": "tap", "args": [100, 230]}] * 3)
             self.assertEqual(run.call_count, 8)
             self.assertEqual(chat.ask.call_count, 4)
             self.assertNotIn("12345", str(chat.ask.call_args_list))
@@ -123,10 +130,13 @@ class Smoke(unittest.TestCase):
     def test_external_site_stops_at_three_actions(self):
         chat = Mock()
         chat.ask.return_value = '{"action":"scroll","args":["down"]}'
-        with patch.object(chat_agent, "run_tool", return_value="screen (412x839 CSS px)") as run, \
+        with tempfile.TemporaryDirectory() as path, \
+                patch.object(chat_agent, "run_tool", return_value="screen (412x839 CSS px)") as run, \
                 patch.dict(os.environ, WEB_SMOKE="1", WEB_URL="https://example.org", PERSONA="amelie"):
             with self.assertRaisesRegex(RuntimeError, "Invalid agent response"):
-                chat_agent.explore(chat, "web", Path("results/amelie"), "ignored")
+                chat_agent.explore(chat, "web", Path(path), "ignored")
+            log = json.loads((Path(path) / "smoke-actions.json").read_text())
+            self.assertEqual(log["actions"], [{"action": "scroll", "args": ["down"]}] * 3)
         self.assertEqual(sum(call.args[0][0] == "bash" for call in run.call_args_list), 3)
 
 

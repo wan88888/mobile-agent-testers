@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TestHub · 本地测试工作台</title>
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+<svg aria-hidden="true" class="symbols" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="bolt" viewBox="0 0 24 24"><path d="M14 2 4 14h7l-1 8 10-12h-7z"/></symbol>
+  <symbol id="globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><ellipse cx="12" cy="12" rx="4.2" ry="9.5"/><path d="M3 9h18M3 15h18"/></symbol>
+  <symbol id="android" viewBox="0 0 24 24"><path d="M3 15a9 9 0 0 1 18 0zM7 7 5 4m12 3 2-3M8 11h.3m7.4 0h.3M4 18h16m-12 0v2m8-2v2"/></symbol>
+  <symbol id="phone" viewBox="0 0 24 24"><rect x="5.5" y="2" width="13" height="20" rx="3"/><path d="M10 5h4m-3.5 14h3"/></symbol>
+  <symbol id="copyIcon" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5v-.5A1.5 1.5 0 0 0 13.5 3H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2"/></symbol>
+  <symbol id="report" viewBox="0 0 24 24"><path d="M5 3h10l4 4v14H5zM14 3v5h5M9 12h6m-6 4h4"/></symbol>
+  <symbol id="terminal" viewBox="0 0 24 24"><path d="m4 6 6 6-6 6m9-1h7"/></symbol>
+  <symbol id="refreshIcon" viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0-1 7M20 4v6h-6"/></symbol>
+</svg>
+<header><div class="wrap bar">
+  <strong class="logo"><i></i>TestHub</strong>
+  <nav><button data-page="create" aria-current="page">新建测试</button><button data-page="tasks">任务进度<span id="activeCount" hidden></span></button><button data-page="history">测试记录</button><button data-page="setup">环境检查</button></nav>
+  <span class="local">仅本机访问</span>
+</div></header>
+<main class="wrap">
+  <p id="error" role="alert" hidden></p>
+  <section id="create">
+    <div class="heading"><div><h1>新建测试</h1><p>提交到 GitHub Actions，完成后自动下载并解密报告。</p></div>
+      <button id="demo"><svg><use href="#report"/></svg>查看示例报告</button>
+    </div>
+    <div class="modes">
+      <button data-kind="smoke" aria-pressed="true"><svg><use href="#bolt"/></svg><span>Web 快测<small>最多操作 3 次</small></span></button>
+      <button data-kind="web" aria-pressed="false"><svg><use href="#globe"/></svg><span>网站探索<small>多角色浏览与交互</small></span></button>
+      <button data-kind="android" aria-pressed="false"><svg><use href="#android"/></svg><span>Android<small>模拟器应用测试</small></span></button>
+      <button data-kind="ios" aria-pressed="false"><svg><use href="#phone"/></svg><span>iOS<small>模拟器应用测试</small></span></button>
+    </div>
+    <div class="columns">
+      <div class="card" id="config">
+        <h2>测试配置</h2>
+        <div class="group">
+          <div class="line"><b>测试目标</b><div class="switch" id="target">
+            <button aria-pressed="true" id="fixture">内置自测</button><button aria-pressed="false" id="custom">指定网站</button>
+          </div></div>
+          <div id="example"><strong id="exampleTitle">练习订单</strong><p id="exampleText">测试员在 Chromium 中完成三次点击，再读取回执码，由程序核对结果。</p></div>
+          <label id="site" hidden>测试网址<input id="url" type="url" placeholder="https://example.com/start" autocomplete="off"><small>仅测试获准自动操作的公开页面，工作流输入可能公开。</small></label>
+          <div id="sourceFields" hidden>
+            <label>应用源码仓库<input id="source" placeholder="owner/app"></label>
+            <div class="pair"><label>应用目录<input id="directory" value="."></label><label>应用标识<input id="app" placeholder="com.example.app"></label></div>
+          </div>
+          <details id="people" hidden><summary>测试员 <span id="chosen"></span></summary><div id="options"></div></details>
+        </div>
+        <div class="group">
+          <div class="pair">
+            <label>模型服务<select id="provider"></select></label>
+            <label>模型 ID <span>可选</span><input id="model" autocomplete="off"></label>
+          </div>
+          <label>工作流仓库<input id="repo" placeholder="owner/my-testers" autocomplete="off"></label>
+          <small id="secret"></small>
+        </div>
+      </div>
+      <aside>
+        <div class="card dark">
+          <div class="line"><h2><svg><use href="#bolt"/></svg>运行概览</h2><span>GitHub Actions</span></div>
+          <dl id="review"></dl>
+          <p id="validation" role="alert" hidden></p>
+          <button class="primary" id="start" disabled>发起测试</button>
+          <p id="cost">提交会使用 GitHub Actions 和模型额度。</p>
+          <details id="advanced"><summary>查看命令</summary>
+            <pre id="command">正在读取配置…</pre>
+            <button id="copy" disabled><svg><use href="#copyIcon"/></svg>复制运行命令</button>
+          </details>
+        </div>
+        <div class="card collect">
+          <h2>接入已有任务</h2>
+          <p>输入运行链接或编号，跟踪进度并自动取回报告。</p>
+          <div class="line"><input id="run" aria-label="运行链接或编号" placeholder="GitHub Actions 链接或编号" autocomplete="off"><button id="get" disabled>开始跟踪</button></div>
+          <small id="collectHint" aria-live="polite"></small>
+        </div>
+      </aside>
+    </div>
+    <div class="line section"><h2>最近记录</h2><button data-page="history" class="link">查看全部 →</button></div>
+    <div id="recent" class="card list"></div>
+  </section>
+  <section id="tasks" hidden>
+    <div class="heading"><div><h1>任务进度</h1><p>保持工作台服务运行，关闭浏览器后仍会自动取回报告。</p></div>
+      <button data-page="create">＋ 新建测试</button>
+    </div>
+    <div id="taskList" aria-live="polite"></div>
+  </section>
+  <section id="history" hidden>
+    <div class="heading"><div><h1>测试记录</h1><p>本机 runs/ 目录 · 按目录修改时间排列 · 疑似问题按测试员计数，未去重。</p></div>
+      <button id="refresh"><svg><use href="#refreshIcon"/></svg>刷新记录</button>
+    </div>
+    <div class="line filters">
+      <input id="search" type="search" placeholder="搜索运行编号、目录或测试员" aria-label="搜索记录">
+      <select id="platform" aria-label="按平台筛选"><option value="">全部平台</option><option value="web">Web</option><option value="android">Android</option><option value="ios">iOS</option></select>
+    </div>
+    <div id="all" class="card list"></div>
+  </section>
+  <section id="setup" hidden>
+    <div class="heading"><div><h1>环境检查</h1><p id="origin"></p></div><button id="recheck"><svg><use href="#refreshIcon"/></svg>重新检查</button></div>
+    <div class="columns">
+      <div class="card"><h2>GitHub Actions 与本地解密</h2><div id="required"></div></div>
+      <aside>
+        <div class="card"><h2>首次使用</h2>
+          <p>在自己的测试仓库中运行 <code>./setup.sh</code>，按提示配置密钥、提交公钥并推送。Windows 可使用 <code>.\setup.ps1</code>。</p>
+          <p>用 <code>gh auth status</code> 确认登录，再用 <code>gh secret list</code> 对照所选服务的密钥名。请勿将密钥粘贴到工作台。</p>
+          <p>离线体验 Android 路径地图</p><pre>python3 scripts/dashboard.py --demo</pre>
+        </div>
+        <div class="card"><h2>飞书助手 <small>可选</small></h2><div id="optional"></div><p>按 docs/feishu.md 配对后，使用只读模式检查事件接收。</p><pre>python3 -m scripts.feishu probe</pre></div>
+      </aside>
+    </div>
+  </section>
+</main>
+<dialog id="detail" aria-labelledby="runTitle"><div class="line modalHead"><h2 id="runTitle"></h2><button data-close>关闭</button></div><div id="body"></div></dialog>
+<dialog id="picture" aria-label="截图证据"><div class="line modalHead"><b id="shotTitle"></b><button data-close>关闭</button></div><img alt="本次测试的截图"></dialog>
+<div role="status" id="toast" hidden></div>
+</body>
+</html>

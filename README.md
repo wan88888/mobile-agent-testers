@@ -40,6 +40,12 @@
 
 ## Quick start
 
+**Prefer a guided setup?** Run `python3 testhub.py` from this checkout with Python 3.9+.
+The [Chinese-language TestHub workspace](docs/testhub.md) lets you inspect an offline
+example, start tests on GitHub Actions, track individual jobs and automatically
+download and decrypt reports. Set up the repository and sign into `gh` first.
+Starting a test uses Actions and model credits.
+
 ```bash
 gh repo create my-testers --public --template pierridotite/mobile-agent-testers --clone
 cd my-testers && ./setup.sh           # key pair + secrets + model access (Windows: .\setup.ps1)
