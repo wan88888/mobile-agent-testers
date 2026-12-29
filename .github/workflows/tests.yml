@@ -38,8 +38,6 @@ jobs:
       fail-fast: false
       matrix:
         engine: [codex, opencode, gemini, goose]
-    env:
-      MAT_ENGINE: ${{ matrix.engine }}
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
@@ -48,6 +46,9 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: "24" }
       - run: bash scripts/install_ci_agent.sh web
+        # MAT_ENGINE also switches run_agent.sh to the isolated adapter.
+        env:
+          MAT_ENGINE: ${{ matrix.engine }}
       - name: Exercise browser and MCP with a scripted model
         env:
           MAT_CLI_TEST: ${{ matrix.engine }}

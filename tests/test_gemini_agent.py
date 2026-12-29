@@ -332,6 +332,12 @@ def source(**env):
     return out, out.stdout.strip().splitlines()[-1] if out.stdout.strip() else ""
 
 
+def standard_runner_env():
+    # These fixtures exercise the standard Gemini CLI even from an isolated CI shell.
+    prefixes = ("GEMINI_", "GOOGLE_", "OPENAI_", "CODEX_", "ANTHROPIC_", "CLAUDE_", "LLM_", "GITHUB_", "AGENT_")
+    return {k: v for k, v in os.environ.items() if not k.startswith(prefixes) and k not in ("MODEL", "MAT_ENGINE")}
+
+
 class ModelInput(unittest.TestCase):
     def test_gemini_prefix_chooses_gemini_cli(self):
         for model, wanted in (("gemini", "gemini|"), ("gemini:gemini-3.5-flash", "gemini|gemini-3.5-flash")):
@@ -384,10 +390,7 @@ class ModelInput(unittest.TestCase):
         (bin_dir / "gemini").write_text(FAKE_GEMINI)
         (bin_dir / "gemini").chmod(0o755)
         (tmp / "scenario").write_text(FINISHED)
-        clean = {k: v for k, v in os.environ.items()
-                 if not k.startswith(("GEMINI_", "GOOGLE_", "OPENAI_", "CODEX_", "ANTHROPIC_", "CLAUDE_", "LLM_",
-                                      "GITHUB_", "AGENT_")) and k != "MODEL"}
-        env = {**clean, "PATH": f"{bin_dir}:{os.environ['PATH']}", "FAKE_DIR": str(tmp),
+        env = {**standard_runner_env(), "PATH": f"{bin_dir}:{os.environ['PATH']}", "FAKE_DIR": str(tmp),
                "MODEL": "gemini:gemini-test", "GEMINI_API_KEY": "sk-web", "WEB_URL": "http://127.0.0.1:1/",
                "PERSONA": "anna", "BRIEF": "AGENT_BRIEF.md", "DEVICE": "Small phone", "LOCALE": "en-GB",
                "WEB_PORT": "1", "RUNNER_TEMP": str(tmp)}
@@ -437,10 +440,7 @@ class ModelInput(unittest.TestCase):
         (bin_dir / "gemini").write_text(FAKE_GEMINI)
         (bin_dir / "gemini").chmod(0o755)
         (tmp / "scenario").write_text(FINISHED)
-        clean = {k: v for k, v in os.environ.items()
-                 if not k.startswith(("GEMINI_", "GOOGLE_", "OPENAI_", "CODEX_", "ANTHROPIC_", "CLAUDE_", "LLM_",
-                                      "GITHUB_", "AGENT_")) and k != "MODEL"}
-        env = {**clean, "PATH": f"{bin_dir}:{os.environ['PATH']}", "FAKE_DIR": str(tmp),
+        env = {**standard_runner_env(), "PATH": f"{bin_dir}:{os.environ['PATH']}", "FAKE_DIR": str(tmp),
                "MODEL": "gemini:gemini-test", "GEMINI_API_KEY": "sk-ios", "UDID": "SIM-1", "APP_ID": "com.example.demo",
                "PERSONA": "anna", "BRIEF": "AGENT_BRIEF.md", "DEVICE": "iPhone 16", "LOCALE": "en-GB",
                "GEO": "51.5,-0.1", "BLOCK_HOSTS": "", "RUNNER_TEMP": str(tmp)}
