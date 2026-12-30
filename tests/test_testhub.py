@@ -193,6 +193,25 @@ class LocalReports(unittest.TestCase):
                      "/api/runs/42/0/9999", "/api/runs/..", "/testhub.py"):
             self.assertEqual(request(path)[0], 404)
         self.assertEqual(request("/api/demo")[0], 200)
+        with patch.object(testhub, "ROOT", self.runs.parent):
+            self.assertEqual(request("/api/storage", **{"X-TestHub": ""})[0], 403)
+            cleanup = "/api/storage/clean"
+            self.assertEqual(request(cleanup)[0], 404)
+            self.assertEqual(request(cleanup, "{}", Origin="https://other.example")[0], 403)
+            self.assertEqual(request(cleanup, "{}", **{"X-TestHub": ""})[0], 403)
+            self.assertEqual(request(cleanup, '{"path":"runs"}')[0], 400)
+            cache = self.runs.parent / "__pycache__/sample.cpython-39.pyc"
+            cache.parent.mkdir()
+            cache.write_bytes(b"example")
+            preview = json.loads(request("/api/storage")[1])
+            body = json.dumps(dict(snapshot=preview["snapshot"], emulator=False))
+            with patch.object(server.tasks, "list", return_value=[dict(finished=False)]):
+                self.assertEqual(request(cleanup, body)[0], 400)
+            self.assertTrue(cache.exists())
+            if not preview["warning"]:
+                self.assertEqual(request(cleanup, body)[0], 200)
+                self.assertFalse(cache.exists())
+                self.assertEqual(request("/api/runs/42/0/01")[0], 200)
         with patch.object(server.tasks, "_work") as worker:
             payload = dict(kind="smoke", repo="a/b", provider="deepseek", request="a" * 32, command="arbitrary")
             self.assertEqual(request("/api/start", json.dumps(payload), Origin="https://other.example")[0], 403)

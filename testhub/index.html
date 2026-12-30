@@ -20,7 +20,7 @@
 </svg>
 <header><div class="wrap bar">
   <strong class="logo"><i></i>TestHub</strong>
-  <nav><button data-page="create" aria-current="page">新建测试</button><button data-page="tasks">任务进度<span id="activeCount" hidden></span></button><button data-page="history">测试记录</button><button data-page="setup">环境检查</button></nav>
+  <nav><button data-page="create" aria-current="page">新建测试</button><button data-page="tasks">任务进度<span id="activeCount" hidden></span></button><button data-page="history">测试记录</button><button data-page="storage">磁盘空间<span id="diskAlert" hidden aria-label="可清理空间超过 1 GB"></span></button><button data-page="setup">环境检查</button></nav>
   <span class="local">仅本机访问</span>
 </div></header>
 <main class="wrap">
@@ -97,6 +97,37 @@
       <select id="platform" aria-label="按平台筛选"><option value="">全部平台</option><option value="web">Web</option><option value="android">Android</option><option value="ios">iOS</option></select>
     </div>
     <div id="all" class="card list"></div>
+  </section>
+  <section id="storage" hidden>
+    <div class="heading"><div><h1>磁盘空间</h1><p id="scanTime">统计当前项目目录，包含 Git 仓库。</p></div>
+      <button id="rescan"><svg><use href="#refreshIcon"/></svg>重新扫描</button>
+    </div>
+    <p id="diskStatus" role="status" hidden></p>
+    <div class="columns">
+      <div class="card">
+        <h2>项目占用</h2>
+        <strong class="diskValue" id="diskTotal">—</strong>
+        <svg id="diskBar" viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true"></svg>
+        <dl id="diskLegend"></dl>
+        <small>仅统计项目内的文件。跳过符号链接，硬链接只计一次。</small>
+      </div>
+      <aside>
+        <div class="card dark">
+          <h2>预计可释放</h2>
+          <strong class="diskValue" id="diskFree">—</strong>
+          <label id="diskOption" hidden><input type="checkbox" id="includeAvd">同时清理旧模拟器磁盘</label>
+          <button class="primary" id="clean" disabled>一键清理</button>
+          <p id="diskHint">保留测试报告、截图、源码和实验脚本。</p>
+        </div>
+        <div class="card">
+          <h2>清理范围</h2>
+          <p>仅清理下方列出的构建缓存、工具副本和已安装的依赖。下次本地实验可能需要重新安装依赖。</p>
+          <p>请先停止本地构建和模拟器。旧模拟器磁盘默认保留，删除后其中的应用数据无法恢复。</p>
+        </div>
+      </aside>
+    </div>
+    <div class="line section"><h2>清理清单</h2><small id="diskCount"></small></div>
+    <div class="card list" id="diskList"></div>
   </section>
   <section id="setup" hidden>
     <div class="heading"><div><h1>环境检查</h1><p id="origin"></p></div><button id="recheck"><svg><use href="#refreshIcon"/></svg>重新检查</button></div>

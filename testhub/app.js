@@ -264,6 +264,7 @@ async function poll() {
     const ready = tasks.some(t => t.phase === "ready" && !latestTasks.some(old => old.id === t.id && old.finished));
     latestTasks = tasks;
     showTasks(tasks);
+    updateCleanButton();
     if (ready) await refresh();
     if ($("error").dataset.poll) {
       $("error").hidden = true;
@@ -433,6 +434,106 @@ async function detail(id) {
   } catch(e) { if (request === detailVersion) body.replaceChildren(node("p",e.message)); }
 }
 
+const diskLabels = {project:"源码和其他项目文件", git:"Git 仓库", runs:"测试记录与实验文件", cache:"可清理缓存和依赖", emulator:"旧模拟器磁盘"};
+let disk, scanning = false;
+function bytes(n) {
+  const i = n ? Math.min(4, Math.floor(Math.log10(n) / 3)) : 0;
+  return Number((n / 1000 ** i).toFixed(2)) + " " + ["B","KB","MB","GB","TB"][i];
+}
+function diskMessage(message, warning = false) {
+  $("diskStatus").hidden = !message;
+  $("diskStatus").classList.toggle("warn", warning);
+  $("diskStatus").textContent = message;
+}
+function updateCleanButton() {
+  const busy = latestTasks.some(t => !t.finished);
+  const size = disk && disk.sizes.cache + ($("includeAvd").checked ? disk.sizes.emulator : 0);
+  $("clean").disabled = scanning || !size || !!disk.warning || busy;
+  $("clean").textContent = busy ? "任务结束后可清理" : "一键清理";
+}
+function diskSelection() {
+  if (!disk) return;
+  const items = disk.groups.filter(g => !g.optional || $("includeAvd").checked);
+  const size = items.reduce((sum, g) => sum + g.size, 0);
+  $("diskFree").textContent = bytes(size);
+  $("diskCount").textContent = items.length + " 个位置 · " + items.reduce((sum,g) => sum + g.count, 0) + " 个文件";
+  updateCleanButton();
+  const list = $("diskList");
+  list.replaceChildren();
+  if (!items.length) list.append(node("p","暂无待清理的缓存。"));
+  const groups = new Map();
+  for (const item of items) {
+    if (!groups.has(item.label)) groups.set(item.label, []);
+    groups.get(item.label).push(item);
+  }
+  for (const [label, paths] of groups) {
+    const block = node("details","");
+    const title = node("summary",label);
+    title.append(node("span",paths.length + " 个位置","badge gray"), node("b",bytes(paths.reduce((sum,p) => sum + p.size,0))));
+    block.append(title);
+    for (const entry of paths) {
+      const line = node("div","","line");
+      line.append(node("code",entry.path), node("small",bytes(entry.size)));
+      block.append(line);
+    }
+    list.append(block);
+  }
+}
+function renderStorage() {
+  $("scanTime").textContent = "当前项目目录 · " + new Date().toLocaleTimeString("zh-CN") + " 扫描";
+  $("diskTotal").textContent = bytes(disk.total);
+  $("diskAlert").hidden = disk.sizes.cache < 1e9;
+  $("diskOption").hidden = !disk.sizes.emulator;
+  $("includeAvd").checked = false;
+  $("diskLegend").replaceChildren();
+  $("diskBar").replaceChildren();
+  let offset = 0;
+  for (const [key, label] of Object.entries(diskLabels)) {
+    const size = disk.sizes[key];
+    const term = node("dt",label);
+    term.prepend(node("i","","disk-" + key));
+    $("diskLegend").append(term,node("dd",bytes(size)));
+    const segment = document.createElementNS("http://www.w3.org/2000/svg","rect");
+    const width = disk.total ? size / disk.total * 100 : 0;
+    segment.setAttribute("class","disk-" + key);
+    segment.setAttribute("x",offset);
+    segment.setAttribute("width",width);
+    segment.setAttribute("height",10);
+    $("diskBar").append(segment);
+    offset += width;
+  }
+  diskSelection();
+}
+async function scanStorage(clean = false) {
+  if (scanning) return;
+  scanning = true;
+  $("rescan").disabled = $("includeAvd").disabled = $("clean").disabled = true;
+  diskMessage(clean ? "正在核对清单并清理，请稍候…" : "正在统计磁盘占用…");
+  try {
+    disk = clean ? await api("storage/clean", {snapshot:disk.snapshot, emulator:$("includeAvd").checked}) : await api("storage");
+    const result = clean ? "已清理 " + bytes(disk.removed) + "。" + (disk.failed ? disk.failed + " 个文件已变更或无法删除。" : "") : "";
+    diskMessage(result + disk.warning, !!(disk.failed || disk.warning));
+    renderStorage();
+  } catch (e) {
+    diskMessage((e instanceof TypeError ? "工作台连接中断。" : e.message) + " 请重新扫描。",true);
+    $("scanTime").textContent = "尚未获取最新统计";
+    disk = null;
+  } finally {
+    scanning = false;
+    updateCleanButton();
+    $("rescan").disabled = false;
+    $("includeAvd").disabled = !disk;
+  }
+}
+$("includeAvd").onchange = diskSelection;
+$("rescan").onclick = () => scanStorage();
+$("clean").onclick = () => {
+  if (!disk || scanning) return;
+  const extra = $("includeAvd").checked ? "\n将永久删除旧模拟器中的应用和数据。" : "";
+  if (window.confirm("清理清单中的 " + $("diskFree").textContent + " 文件？请先停止相关构建和模拟器。" + extra +
+    "\n保留测试报告、截图、源码和实验脚本。")) scanStorage(true);
+};
+
 const tips = {
   gh:["GitHub CLI","用于提交工作流和下载报告。安装后执行 gh auth login。"],
   bash:["Bash","用于运行 setup.sh 和 collect.sh。Windows 可使用 Git Bash。"],
@@ -465,6 +566,7 @@ function showPage(page) {
   });
   if (page === "history") refresh().catch(error);
   if (page === "tasks") poll();
+  if (page === "storage") scanStorage();
   window.scrollTo(0,0);
 }
 document.querySelectorAll("[data-page]").forEach(button => button.onclick = () => showPage(button.dataset.page));
@@ -487,5 +589,6 @@ check().then(() => {
   document.querySelectorAll("[data-kind]").forEach(b => b.onclick = () => mode(b.dataset.kind));
   mode("smoke");
   poll();
+  scanStorage();
   return refresh();
 }).catch(error);

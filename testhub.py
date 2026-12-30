@@ -13,6 +13,7 @@ import webbrowser
 
 from scripts.llm_provider import PRESETS, resolve
 from scripts.smoke_report import evidence, practice_report
+from scripts.testhub_storage import storage
 from scripts.testhub_tasks import REPO, Tasks, TaskError
 
 ROOT = Path(__file__).resolve().parent
@@ -248,7 +249,7 @@ class Handler(BaseHTTPRequestHandler):
                 and (self.path in STATIC or secrets.compare_digest(token.encode(), self.server.token.encode())))
 
     def do_POST(self):
-        if not self.allowed() or self.path not in ("/api/plan", "/api/start", "/api/track"):
+        if not self.allowed() or self.path not in ("/api/plan", "/api/start", "/api/track", "/api/storage/clean"):
             return self.send({}, status=403)
         try:
             size = int(self.headers.get("Content-Length", 0))
@@ -260,6 +261,10 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, RecursionError):
             return self.send({"error": "请检查输入长度和格式。"}, status=400)
         try:
+            if self.path == "/api/storage/clean":
+                if any(not task["finished"] for task in self.server.tasks.list()):
+                    raise ValueError("有测试任务正在进行，请等待结束后再清理。")
+                return self.send(storage(ROOT, data))
             if self.path == "/api/plan":
                 return self.send(plan(data))
             if self.path == "/api/start":
@@ -279,6 +284,11 @@ class Handler(BaseHTTPRequestHandler):
             return self.send((ROOT / "testhub" / file).read_bytes(), mime + "; charset=utf-8")
         if self.path == "/api/context":
             return self.send(context())
+        if self.path == "/api/storage":
+            try:
+                return self.send(storage(ROOT))
+            except ValueError as exc:
+                return self.send({"error": str(exc)}, status=400)
         if self.path == "/api/tasks":
             return self.send(self.server.tasks.list())
         if self.path == "/api/runs":
@@ -315,7 +325,7 @@ def main():
         server.tasks.resume()
         server.token = secrets.token_urlsafe()
         url = f"http://127.0.0.1:{server.server_port}/#{server.token}"
-        print(f"TestHub  {url}\n链接可提交测试和访问本机报告，请勿分享。按 Ctrl+C 停止。", flush=True)
+        print(f"TestHub  {url}\n链接可提交测试、访问本机报告和清理缓存，请勿分享。按 Ctrl+C 停止。", flush=True)
         if not args.no_browser:
             webbrowser.open(url)
         try:

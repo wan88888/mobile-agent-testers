@@ -179,3 +179,34 @@ article button{margin:8px 6px 0 0;color:var(--green)}
   .walkthrough li small{font-size:12px}
   .receipt{padding:10px;font-size:14px}
 }
+#diskAlert{width:8px;height:8px;border-radius:50%;background:#e28b21}
+#diskStatus{margin:0 0 18px;padding:12px 16px;border-radius:9px}
+#diskStatus:not(.warn){background:#dcf6ed;color:#006052}
+.diskValue{display:block;margin:6px 0 16px;font-size:34px;letter-spacing:-1px;font-variant-numeric:tabular-nums}
+#diskFree{color:var(--mint)}
+#diskBar{display:flex;width:100%;height:16px;border-radius:6px;overflow:hidden;background:#edf2f6;stroke:none;fill:currentColor}
+#diskLegend{display:grid;grid-template-columns:1fr auto;gap:13px;margin:22px 0;font-size:14px}
+#diskLegend dt{display:flex;align-items:center;gap:10px}
+#diskLegend i{background:currentColor;border-radius:3px;width:11px;height:11px}
+#diskLegend dd{margin:0;text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
+.disk-project{color:#4571c7}.disk-git{color:#8a9caf}.disk-runs{color:#8762c6}.disk-cache{color:#0ba48a}.disk-emulator{color:#e19634}
+#diskOption{display:flex;gap:9px;align-items:center;margin-bottom:16px}
+#diskOption input{width:17px;height:17px;margin:0;accent-color:var(--mint)}
+#diskList details+details{border-top:1px solid var(--edge)}
+#diskList summary{display:flex;gap:10px;align-items:center;padding:16px 22px}
+#diskList summary::-webkit-details-marker{display:none}
+#diskList summary:before{content:"›";font:20px/1 sans-serif;color:var(--sub)}
+#diskList details[open] summary:before{transform:rotate(90deg)}
+#diskList b{margin-left:auto;white-space:nowrap}
+#diskList .line{padding:8px 22px;background:#f6f8fb}
+#diskList code{min-width:0}
+#diskList small{margin:0;white-space:nowrap}
+@media(max-width:850px){
+  .bar{gap:16px}
+  nav{gap:16px}
+}
+@media(max-width:650px){
+  nav{gap:4px}
+  nav button{font-size:clamp(12px,3.5vw,14px)}
+  #diskList summary,#diskList .line{padding:12px}
+}
