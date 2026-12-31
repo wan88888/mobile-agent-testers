@@ -201,6 +201,20 @@ class InTheSummary(Run):
                       '1. Open the app with no data\n2. Tap "Add"\n', body)
         self.assertNotIn('Tap "Save"', body)
 
+    def test_draft_keeps_screenshots_and_steps_when_the_summary_formats_titles(self):
+        titles = ("Save\ndoes nothing", ["Undo", "missing"], "Left\r\n| right", "Path\rC:\\Notes")
+        self.add("anna", [{"title": title, "severity": "major", "screens": ["02"]} for title in titles],
+                 shots=["02"], trace={"steps": [{"action": {"kind": "tapOn", "target": {"text": "Add"}}}],
+                                     "evidence": {"lastScreen": "02"}})
+        findings = draft_issues.parse_summary(self.summary())
+        self.assertEqual(len(findings), len(titles))
+        index = draft_issues.load_persona_screenshots(self.root)
+        for finding in findings:
+            with self.subTest(title=finding["title"]):
+                body = draft_issues.build_draft(finding, {}, index, self.root)["body"]
+                self.assertIn("`anna/results/anna/02.png`", body)
+                self.assertIn('1. Tap "Add"', body)
+
     def test_in_words_formats_parameterized_text_and_point_targets(self):
         self.assertEqual(triage.in_words({"kind": "tapOn", "target": {"text": {"param": "TEXT_1"}}}), "Tap TEXT_1")
         self.assertEqual(

@@ -41,6 +41,12 @@ def bugs_in(title):
     return {bug for bug, patterns in WORDS.items() if all(p.search(title) for p in patterns)}
 
 
+def issue_titles(issues):
+    if not isinstance(issues, list):
+        return []
+    return [summarize.text(i.get("title")) for i in issues if isinstance(i, dict)]
+
+
 def said(name, titles):
     found = set().union(*map(bugs_in, titles)) if titles else set()
     others = sum(not bugs_in(t) for t in titles)
@@ -59,13 +65,17 @@ def main(argv=None):
         except (OSError, ValueError):
             data = None
         issues = data.get("issues") if isinstance(data, dict) else None
-        titles = [summarize.text(i.get("title")) for i in issues if isinstance(i, dict)] if isinstance(issues, list) else []
-        print("demo score: " + said(re.sub(r"[^\w.-]", "", folder.name), titles))
+        print("demo score: " + said(re.sub(r"[^\w.-]", "", folder.name), issue_titles(issues)))
         return
-    findings, _ = summarize.load(folder)
-    for persona in sorted({f["persona"] for f in findings}):
-        print(said(persona, [f["title"] for f in findings if f["persona"] == persona]))
-    print(said("together", [f["title"] for f in findings]))
+    by_persona = {}
+    for persona, data in summarize.per_persona(folder):
+        issues = data.get("issues")
+        titles = issue_titles(issues)
+        if titles or issues == []:
+            by_persona.setdefault(persona, []).extend(titles)
+    for persona in sorted(by_persona):
+        print(said(persona, by_persona[persona]))
+    print(said("together", [t for titles in by_persona.values() for t in titles]))
 
 
 if __name__ == "__main__":

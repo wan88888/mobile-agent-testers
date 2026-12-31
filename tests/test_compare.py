@@ -95,10 +95,10 @@ class Compare(unittest.TestCase):
 
     def test_command_line_with_names(self):
         out = subprocess.run([sys.executable, str(ROOT / "scripts/compare.py"), str(self.a), str(self.b),
-                              "main", "new-onboarding"], capture_output=True, text=True)
+                              "main", "新版本"], capture_output=True, encoding="utf-8")
         self.assertEqual(out.returncode, 0, out.stderr)
-        self.assertTrue(out.stdout.startswith("# main vs new-onboarding\n"))
-        self.assertIn("| Score main | Score new-onboarding |", out.stdout)
+        self.assertTrue(out.stdout.startswith("# main vs 新版本\n"))
+        self.assertIn("| Score main | Score 新版本 |", out.stdout)
 
     def test_command_line_writes_utf8_whatever_the_console_encoding(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -107,6 +107,15 @@ class Compare(unittest.TestCase):
                                  capture_output=True, env=dict(os.environ, PYTHONIOENCODING="cp1252"))
         self.assertEqual(out.returncode, 0, out.stderr.decode("utf-8", "replace"))
         self.assertIn("\u0632\u0631 Caf\u00e9", out.stdout.decode("utf-8"))
+
+    def test_version_names_escape_pipes_only_in_table_headers(self):
+        md = compare.render(compare.load(self.a), compare.load(self.b), names=("v1 | beta", "v2 | beta"))
+        self.assertIn("# v1 | beta vs v2 | beta\n", md)
+        self.assertIn("v2 | beta scored higher than v1 | beta", md)
+        self.assertIn(r"| | v1 \| beta | v2 \| beta |", md)
+        for label in ("Goal", "Actions", "Score", "Issues"):
+            self.assertIn(rf"| {label} v1 \| beta | {label} v2 \| beta |", md)
+        self.assertIn(r"| Area | v1 \| beta | v2 \| beta |", md)
 
     def test_identical_names_do_not_collide_area_counts(self):
         a = {"anna": {"score": 5, "goal": "no", "actions": 10, "issues": [], "areas": ["onboarding", "trust"]}}

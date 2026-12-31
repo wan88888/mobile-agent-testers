@@ -30,6 +30,28 @@ class Score(unittest.TestCase):
         rows = [line for line in (ROOT / "demo-app/BUGS.md").read_text(encoding="utf-8").splitlines() if line[2:3].isdigit()]
         self.assertEqual(len(rows), len(score_demo.WORDS))
 
+    def run_summary(self, reports):
+        with tempfile.TemporaryDirectory() as d:
+            for persona, report in reports.items():
+                folder = Path(d, persona, "results", persona)
+                folder.mkdir(parents=True)
+                (folder / "findings.json").write_text(json.dumps(report), encoding="utf-8")
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                score_demo.main([d])
+        return out.getvalue().splitlines()
+
+    def test_empty_report_keeps_its_tester_in_the_summary(self):
+        lines = self.run_summary({"malik": {"issues": [{"title": "Search is case-sensitive"}]},
+                                  "anna": {"issues": []}, "missing": {}, "malformed": {"issues": [3]}})
+        self.assertEqual(lines, ["anna: 0 of 11 (none), 0 reports, 0 about something else",
+                                 "malik: 1 of 11 (5), 1 reports, 0 about something else",
+                                 "together: 1 of 11 (5), 1 reports, 0 about something else"])
+
+    def test_every_tester_reported_zero_issues(self):
+        lines = self.run_summary({"anna": {"issues": []}, "malik": {"issues": []}})
+        self.assertEqual(lines, [f"{name}: 0 of 11 (none), 0 reports, 0 about something else"
+                                 for name in ("anna", "malik", "together")])
+
     def test_the_log_gets_numbers_only(self):
         with tempfile.TemporaryDirectory() as d:
             folder = Path(d) / "anna"

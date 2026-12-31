@@ -69,6 +69,7 @@ def only_in(run, other):
 
 def render(a, b, names=("A", "B"), dirs=("", "")):
     na, nb = names
+    col_a, col_b = cell(na), cell(nb)
     both, alone = sorted(set(a) & set(b)), sorted(set(a) ^ set(b))
     lines = [f"# {na} vs {nb}", "",
              f"The same personas on two versions of the app ({na}: {dirs[0]}, {nb}: {dirs[1]}). "
@@ -77,7 +78,7 @@ def render(a, b, names=("A", "B"), dirs=("", "")):
         lines.append(f"Only on one version, so not in the persona table: {', '.join(alone)}.")
     lines += ["Simulated users show what blocks or confuses them on each version. They do not predict "
               "which version converts better: confirm with real users before you decide.", "",
-              f"| | {na} | {nb} |", "|---|---|---|"]
+              f"| | {col_a} | {col_b} |", "|---|---|---|"]
     labels = ["Personas", "Goal reached (yes / partly / no)", "Median actions", "Average score",
               "Issues (blocker / major / minor / cosmetic)"]
     for label, x, y in zip(labels, overview(a), overview(b)):
@@ -85,8 +86,9 @@ def render(a, b, names=("A", "B"), dirs=("", "")):
 
     personas = personas_by_id()
     lines += ["", "## Persona by persona", "",
-              f"| Persona | Device | Language | Goal {na} | Goal {nb} | Actions {na} | Actions {nb} "
-              f"| Score {na} | Score {nb} | Issues {na} | Issues {nb} |", "|---|---|---|---|---|---|---|---|---|---|---|"]
+              f"| Persona | Device | Language | Goal {col_a} | Goal {col_b} | Actions {col_a} | Actions {col_b} "
+              f"| Score {col_a} | Score {col_b} | Issues {col_a} | Issues {col_b} |",
+              "|---|---|---|---|---|---|---|---|---|---|---|"]
     up = down = same = 0
     for p in both:
         x, y = a[p], b[p]
@@ -116,7 +118,7 @@ def render(a, b, names=("A", "B"), dirs=("", "")):
             for area in p["areas"]:
                 counts[area] += 1
     if areas_a or areas_b:
-        lines += ["", "## Improvements suggested, by area", "", f"| Area | {na} | {nb} |", "|---|---|---|"]
+        lines += ["", "## Improvements suggested, by area", "", f"| Area | {col_a} | {col_b} |", "|---|---|---|"]
         for area in sorted(set(areas_a) | set(areas_b), key=lambda k: (-(areas_a[k] + areas_b[k]), k)):
             lines.append(f"| {area} | {areas_a[area]} | {areas_b[area]} |")
     return "\n".join(lines) + "\n"

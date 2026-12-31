@@ -18,7 +18,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import triage  # noqa: E402
-from summarize import ORDER, credit, personas_by_id, phone  # noqa: E402
+from summarize import ORDER, credit, personas_by_id, phone, text  # noqa: E402
 
 REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+){1,2}$")
 PERSONA_CELL_RE = re.compile(r"^\d+\s*\((.*)\)$")
@@ -171,8 +171,13 @@ def _is_contained_regular_file(path, root, resolved_root):
         return False
 
 
+def _title_key(title):
+    """Match the line breaks in summarize.cell without escaping pipes already unescaped by the parser."""
+    return text(title).replace("\r\n", " ").replace("\r", " ").replace("\n", " ").lower()
+
+
 def load_persona_screenshots(run_dir):
-    """Maps (persona, issue_title_lower) -> list of relative screenshot paths in run_dir."""
+    """Maps (persona, title key) -> list of relative screenshot paths in run_dir."""
     index, root = {}, Path(run_dir)
     if not root.is_dir():
         return index
@@ -196,7 +201,7 @@ def load_persona_screenshots(run_dir):
         for issue in issues:
             if not isinstance(issue, dict):
                 continue
-            title = str(issue.get("title") or "").strip().lower()
+            title = _title_key(issue.get("title"))
             if not title:
                 continue
             raw = [s for k in ("screens", "screenshots") if isinstance(issue.get(k), list) for s in issue[k]]
@@ -229,12 +234,13 @@ def _inline_code(text):
 
 def screenshots_for(finding, shot_index):
     paths, by_persona = [], {}
+    title = _title_key(finding["title"])
     for rep in finding.get("reports") or []:
-        by_persona.setdefault(rep["persona"], []).append(rep["title"].lower())
+        by_persona.setdefault(rep["persona"], []).append(_title_key(rep["title"]))
     for persona in finding["personas"]:
         for rep_title in by_persona.get(persona, ()):
             paths.extend(shot_index.get((persona, rep_title), ()))
-        paths.extend(shot_index.get((persona, finding["title"].lower()), ()))
+        paths.extend(shot_index.get((persona, title), ()))
     for screen in finding["screens"]:
         paths.extend(m for m in PNG_RE.findall(screen) if _safe_screen_png(m))
     return dedupe(paths)
