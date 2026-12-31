@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>TestHub · 本地测试工作台</title>
   <link rel="stylesheet" href="/style.css">
+  <script defer src="/analysis.js"></script>
   <script defer src="/app.js"></script>
 </head>
 <body>
@@ -20,7 +21,7 @@
 </svg>
 <header><div class="wrap bar">
   <strong class="logo"><i></i>TestHub</strong>
-  <nav><button data-page="create" aria-current="page">新建测试</button><button data-page="tasks">任务进度<span id="activeCount" hidden></span></button><button data-page="history">测试记录</button><button data-page="storage">磁盘空间<span id="diskAlert" hidden aria-label="可清理空间超过 1 GB"></span></button><button data-page="setup">环境检查</button></nav>
+  <nav><button data-page="create" aria-current="page">新建测试</button><button data-page="tasks">任务进度<span id="activeCount" hidden></span></button><button data-page="history">测试记录</button><button data-page="compare">版本对比</button><button data-page="storage">磁盘空间<span id="diskAlert" hidden aria-label="可清理空间超过 1 GB"></span></button><button data-page="setup">环境检查</button></nav>
   <span class="local">仅本机访问</span>
 </div></header>
 <main class="wrap">
@@ -96,7 +97,30 @@
       <input id="search" type="search" placeholder="搜索运行编号、目录或测试员" aria-label="搜索记录">
       <select id="platform" aria-label="按平台筛选"><option value="">全部平台</option><option value="web">Web</option><option value="android">Android</option><option value="ios">iOS</option></select>
     </div>
+    <div class="line selection">
+      <div id="picked" aria-live="polite"></div>
+      <button id="compareSelected" disabled>对比所选</button>
+    </div>
     <div id="all" class="card list"></div>
+  </section>
+  <section id="compare" hidden>
+    <div class="heading">
+      <div><h1>版本对比</h1><p>选择两次历史测试，查看评分、问题和执行质量的变化。</p></div>
+      <button id="chooseHistory">重选历史记录</button>
+    </div>
+    <div class="card selectors" id="selectors">
+      <div>
+        <div class="line"><label for="baseRun"><b>A</b> 基准记录</label><button class="link" id="openBase">查看报告 ↗</button></div>
+        <select id="baseRun"></select><small id="baseInfo"></small>
+      </div>
+      <button id="swap" aria-label="交换两次记录" title="交换两次记录">⇄</button>
+      <div>
+        <div class="line"><label for="nextRun"><b>B</b> 对比记录</label><button class="link" id="openNext">查看报告 ↗</button></div>
+        <select id="nextRun"></select><small id="nextInfo"></small>
+      </div>
+    </div>
+    <p id="matchNote" role="status"></p>
+    <div id="comparison"></div>
   </section>
   <section id="storage" hidden>
     <div class="heading"><div><h1>磁盘空间</h1><p id="scanTime">统计当前项目目录，包含 Git 仓库。</p></div>

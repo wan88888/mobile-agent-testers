@@ -305,7 +305,7 @@ function renderList(el, list) {
       node("small", new Date(run.time * 1000).toLocaleString("zh-CN", {month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit"}), "time"),
       node("span", "›"));
     button.onclick = () => detail(run.id);
-    el.append(button);
+    el.append(el.id === "all" ? selectableRun(run.id, button) : button);
   }
 }
 function filter() {
@@ -316,6 +316,7 @@ function filter() {
 }
 async function refresh() {
   runs = await api("runs");
+  syncSelection();
   renderList($("recent"), runs.slice(0,3));
   filter();
   collect();
@@ -350,7 +351,7 @@ function shot(path, id, thumbnail = false) {
     button.disabled = true;
     try {
       const blob = await api(path + "/" + id);
-      if (!$("detail").open || !button.isConnected) return;
+      if (!button.isConnected || !button.closest("dialog[open], #compare:not([hidden])")) return;
       $("shotTitle").textContent = "截图 " + id;
       $("picture").querySelector("img").src = URL.createObjectURL(blob);
       $("picture").showModal();
@@ -413,6 +414,7 @@ async function detail(id) {
       if (problem(row)) article.append(node("p", problem(row) + "。请核对本机运行日志和报告。", "warn"));
       if (row.count !== null) article.append(node("p", row.count + " 条疑似问题"));
       if (row.smoke) smokeEvidence(article,row,path + "/" + index);
+      if (row.quality) article.append(qualityPanel(row));
       for (const issue of row.issues || []) {
         const item = node("div", "", "issue");
         const level = Object.hasOwn(levels,issue.severity) ? levels[issue.severity] : "未分级";
@@ -565,10 +567,12 @@ function showPage(page) {
     else b.removeAttribute("aria-current");
   });
   if (page === "history") refresh().catch(error);
+  if (page === "compare") openComparison();
   if (page === "tasks") poll();
   if (page === "storage") scanStorage();
   window.scrollTo(0,0);
 }
+setupAnalysis();
 document.querySelectorAll("[data-page]").forEach(button => button.onclick = () => showPage(button.dataset.page));
 document.querySelectorAll("[data-close]").forEach(b => b.onclick = () => b.closest("dialog").close());
 $("picture").onclose = () => URL.revokeObjectURL($("picture").querySelector("img").src);

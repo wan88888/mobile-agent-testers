@@ -13,6 +13,7 @@ import webbrowser
 
 from scripts.llm_provider import PRESETS, resolve
 from scripts.smoke_report import evidence, practice_report
+from scripts.testhub_analysis import compare, quality
 from scripts.testhub_storage import storage
 from scripts.testhub_tasks import REPO, Tasks, TaskError
 
@@ -23,6 +24,7 @@ PERSONAS = json.loads((ROOT / "personas.json").read_text(encoding="utf-8"))
 PLATFORMS = {p["id"]: p["platform"] for p in PERSONAS}
 NAME = r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}"
 STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
+          "/analysis.js": ("analysis.js", "text/javascript"),
           "/style.css": ("style.css", "text/css")}
 
 
@@ -188,6 +190,8 @@ def describe(root, details=False):
             for issue in issues if valid else []:
                 refs = issue.get("screens")
                 item = {k: issue[k] if isinstance(issue.get(k), str) else "" for k in ("title", "severity", "screen")}
+                if isinstance(issue.get("title"), list):
+                    item["title"] = ", ".join(s.strip() for s in issue["title"] if isinstance(s, str) and s.strip())
                 item["screens"] = [s for s in refs if isinstance(s, str) and re.fullmatch("[0-9]{1,4}", s)] if isinstance(refs, list) else []
                 row["issues"].append(item)
             row["report"] = read(folder / "report.md").decode("utf-8", "replace")
@@ -205,6 +209,7 @@ def describe(root, details=False):
             row["trace"] = not trace.is_symlink() and trace.is_file()
             row["shots"] = sorted(p.stem for p in folder.glob("*.png")
                                   if re.fullmatch("[0-9]{1,4}", p.stem) and not p.is_symlink() and p.is_file())
+            row["quality"] = quality(row, facts, data, record(trace) if row["trace"] else {})
         rows.append(row)
     result = dict(id=root.name, time=int(root.stat().st_mtime), rows=rows)
     if details:
@@ -293,6 +298,18 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(self.server.tasks.list())
         if self.path == "/api/runs":
             return self.send(history())
+        pair = re.fullmatch(rf"/api/compare/({NAME})/({NAME})", self.path)
+        if pair:
+            if pair[1] == pair[2]:
+                return self.send({"error": "请选择两条不同的记录。"}, status=400)
+            roots = {p.name: p for p in folders(RUNS)}
+            try:
+                runs = [describe(roots[name], True) for name in pair.groups()]
+                if all(run["rows"] or run["summary"] for run in runs):
+                    return self.send(compare(*runs))
+            except (KeyError, OSError):
+                pass
+            return self.send({"error": "记录已移除或无法读取，请刷新后重新选择。"}, status=404)
         match = re.fullmatch(rf"/api/(demo|runs/({NAME}))(?:/([0-9]{{1,4}})/([0-9]{{1,4}}))?", self.path)
         if match:
             root = RUNS / match[2] if match[2] else DEMO
